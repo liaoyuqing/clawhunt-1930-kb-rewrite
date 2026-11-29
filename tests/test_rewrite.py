@@ -359,6 +359,36 @@ def test_comparison_rewrites_are_not_read_from_labels():
     assert produced['keywords']
     assert produced['fallback_reason'] is None
 
+def test_hung_gateway_threads_are_hard_capped():
+    # A gateway that never returns must not spawn threads without bound: once
+    # every slot is taken the call is refused before a thread is created, so a
+    # hanging upstream costs at most MAX_INFLIGHT threads for the whole process.
+    import threading as _threading
+
+    from app.kb import rewrite as module
+
+    release = _threading.Event()
+
+    class ForeverGateway:
+        def complete(self, prompt, *, timeout_ms):
+            release.wait(5)
+            return '{}'
+
+    before = sum(
+        1 for th in _threading.enumerate() if th.name == 'kb-rewrite-gw'
+    )
+    reasons = []
+    for _ in range(module.MAX_INFLIGHT * 3):
+        result = _rewrite('工位怎么预约', [], ForeverGateway(), timeout_ms=40)
+        reasons.append(result.fallback_reason)
+    during = sum(
+        1 for th in _threading.enumerate() if th.name == 'kb-rewrite-gw'
+    )
+    release.set()
+    assert set(reasons) == {'timeout'}
+    assert during - before <= module.MAX_INFLIGHT, (before, during)
+
+
 def _wait_for_quiet(module, timeout_s=5.0):
     # Hung workers from earlier tests hold their slots until they really end;
     # wait for the module to be idle so a count is meaningful.

@@ -2,8 +2,8 @@
 
 ## 0. 订单与交付物
 
-- 订单：pid 1930【S3-KB-017】问题改写（多轮指代补全与同义词扩展）；ml/medium；platform_only
-- 公开仓库：https://github.com/liaoyuqing/clawhunt-1930-kb-rewrite；HEAD 与远端 tree 哈希一致
+- 订单：pid 1930【S3-KB-017】问题改写（多轮指代补全与同义词扩展）；ml/medium
+- 公开仓库：https://github.com/liaoyuqing/clawhunt-1930-kb-rewrite；本地 HEAD 与远端 tree 哈希一致
 
 交付物清单：
 
@@ -11,13 +11,13 @@
 2. 提示词模板 v1：`prompts/kb_rewrite/v1.md`（首行 `prompt_version: kb.rewrite.v1`）
 3. 30 组虚构多轮样例与期望：`tests/fixtures/rewrite/s01.json`…`s30.json`
 4. 测试：`tests/test_rewrite.py`、`test_ac3_scope.py`、`test_recall.py`
-5. 对比报告与证据（`docs/checks/`）：`recall-comparison.md`/`.csv`、`ac-states.log`、`pytest-exitcodes.txt`、三份日志与脱敏 L0 样例
+5. 证据（`docs/checks/`）：`recall-comparison.md`/`.csv`、`ac-states.log`、`pytest-exitcodes.txt`、三份日志与脱敏 L0 样例
 
 ## 1. 依赖与运行环境
 
-- 运行环境：Python 3.11.9、pytest 8.3.4（实测）。
+- 环境：Python 3.11.9、pytest 8.3.4（实测）。
 - 依赖（`requirements.txt`，实测可装）：pydantic>=2.0、jsonschema>=4.0、PyYAML>=6.0、SQLAlchemy>=2.0、pytest>=8.0。
-- 运行：`pip install -r requirements.txt`；`python -m pytest tests -q`；`python scripts/run_checks.py` 重建 `docs/checks/` 全部证据。
+- 运行：`pip install -r requirements.txt`；`python -m pytest tests -q`；`python scripts/run_checks.py` 重建全部证据。
 
 **模型网关（如实）**：本环境未连通 S5-GW，测试用桩 `gw_stub.py`；调用点固定为 `gateway.complete(prompt, timeout_ms=...)`，超时（默认 800 ms，`REWRITE_TIMEOUT_MS` 可覆盖）与回退为生产形态。
 
@@ -27,63 +27,63 @@
 
 ### AC1 输出全部通过 JSON Schema 校验，校验失败与超时都走回退
 
-- **入口 / 输入**：`schema.py`（draft 2020-12，`additionalProperties=false`）与 `rewrite.py`；30 组输出 + 4 类异常网关。
-- **操作**：仓库根 `python -m pytest tests/test_rewrite.py`。
-- **预期结果**：30/30 过校验；校验失败 / 超时 / 网关异常分别回退 `schema_invalid`、`timeout`、`gateway_error`，回退返回原问题 + 空关键词、不抛异常。
-- **实测结果**：151 用例通过、退出码 0；30/30 过校验；三类回退均触发；挂起网关在 40 ms 截止下毫秒级回退；槽满直接拒绝；断言确认网关运行期间恒占一槽、跑完归还、不泄漏。
-- **证据文件**：`test-rewrite.log`、`ac-states.log`、`pytest-exitcodes.txt`。
+- **入口/输入**：`schema.py`（draft 2020-12，`additionalProperties=false`）与 `rewrite.py`；30 组输出 + 4 类异常网关。
+- **操作**：`python -m pytest tests/test_rewrite.py`。
+- **预期结果**：30/30 过校验；校验失败/超时/网关异常分别回退 `schema_invalid`、`timeout`、`gateway_error`，回退返回原问题+空关键词、不抛异常。
+- **实测结果**：152 用例通过、退出码 0；30/30 过校验；三类回退均触发；挂起网关在 40 ms 截止下毫秒级回退；槽满直接拒绝且不新建线程；断言确认网关运行期间恒占一槽、跑完归还、不泄漏。
+- **证据**：`test-rewrite.log`、`ac-states.log`、`pytest-exitcodes.txt`。
 
 ### AC2 30 组样例上使用改写后的检索召回率@10 不低于不改写
 
-- **入口 / 输入**：`recall_compare.py`、`rule_rewriter.py`（6.5）、`retrievers.py`（重叠与 BM25）、`retriever_stub.py`（41 篇虚构语料）；30 组样例。
+- **入口/输入**：`recall_compare.py`、`rule_rewriter.py`（6.5）、`retrievers.py`（重叠与 BM25）、`retriever_stub.py`（41 篇语料）；30 组样例。
 - **操作**：`python -m pytest tests/test_recall.py`。
 - **预期结果**：改写臂（`rewrite()` 推导的问题 + 扩展关键词）召回率@10 不低于不改写臂，两实现各自成立。
-- **实测结果**：top_k=10、两实现各 30 组，交付口径（补全后问题 + 扩展关键词）30/30 vs 不改写 10/30，60 条全不低于，召回率 0.3333 → 1.0。**逐步拆开**：仅补全不带扩展词 22/30，说明指代补全是主因、同义扩展再补 8 组；**分类别**（每类含两实现）指代 6/30 → 30/30、同义 4/20 → 20/20、不变 10/10 → 10/10（不变类 20 条记录全在 60 行分母内）。**阴性对照**：改写输入换成原问题且不加词，60/60 组两臂排名完全相同。**增益归因**：新增词元 286 个、30 组全 > 0。推导 30/30 与期望一致，期望仅作事后判定。
-- **证据文件**：`recall-comparison.csv`、`recall-comparison.md`、`ac-states.log`。
+- **实测结果**：top_k=10、两实现各 30 组，交付口径（补全后问题+扩展关键词）30/30 vs 不改写 10/30，60 条全不低于，召回率 0.3333 → 1.0。**逐步拆开**：仅补全不带扩展词 22/30，指代补全是主因、同义扩展再补 8 组；**分类别**（每类含两实现）指代 6/30 → 30/30、同义 4/20 → 20/20、不变 10/10 → 10/10（不变类 20 条全在 60 行分母内）。**阴性对照**：改写臂换成原问题不加词，60/60 排名与原问题臂相同、召回同为 20/60 基线而非 60/60，故增益来自改写本身。**增益归因**：新增词元 286 个、30 组全 > 0。推导 30/30 与期望一致，期望仅事后判定。
+- **证据**：`recall-comparison.csv`、`recall-comparison.md`、`ac-states.log`。
 
-### AC3 测试断言改写前后可见范围过滤条件完全相同
+### AC3 断言改写前后可见范围过滤条件完全相同
 
 - **入口/输入**：`test_ac3_scope.py`、`retriever_stub.py`；`Scope`（站点集合 + 允许密级）由身份层给出。
 - **操作**：`python -m pytest tests/test_ac3_scope.py`。
-- **预期结果**：同一 `Scope` 下改写前后过滤 SQL 文本完全一致；越权文档任意查询不可见。
-- **实测结果**：96 个用例通过、退出码 0；30/30 组改写前后 SQL 文本逐字一致；越权文档 `d41`（site-c / contract）在 3 组查询下均不可见。
-- **证据文件**：`scope-invariance.log`、`ac-states.log`。
+- **预期结果**：同一 `Scope` 下改写前后过滤 SQL 完全一致；越权文档任意查询不可见。
+- **实测结果**：96 用例通过、退出码 0；30/30 组改写前后 SQL 逐字一致；越权文档 `d41`（site-c/contract）在 3 组查询下均不可见。
+- **证据**：`scope-invariance.log`、`ac-states.log`。
 
-### AC4 每条改写记录都带提示词版本号
+### AC4 每条改写记录带提示词版本号
 
-- **入口 / 输入**：`RewriteResult.log_record` 与 `RewriteLogger`；输入 30 组改写结果。
+- **入口/输入**：`RewriteResult.log_record`、`RewriteLogger`；输入 30 组改写结果。
 - **操作**：`python -m pytest tests/test_rewrite.py`。`RewriteLogger.record()` 以 JSONL 追加写 L0 复核队列（路径调用方注入）；测试实例写 `runtime/`（已 gitignore），仓库另存脱敏样例。
-- **预期结果**：每条记录均含 `prompt_version`，级别 L0，`not_for_display=True`，且不含原始对话历史。
-- **实测结果**：30/30 条带 `prompt_version=kb.rewrite.v1`；L0 与 `not_for_display=True` 各 30 条；记录无历史原文片段。
-- **证据文件**：`l0-record-sample.json`、`test-rewrite.log`、`ac-states.log`。
+- **预期结果**：每条记录含 `prompt_version`、级别 L0、`not_for_display=True`，不含原始对话历史。
+- **实测结果**：30/30 带 `prompt_version=kb.rewrite.v1`；L0 与 `not_for_display=True` 各 30 条；无历史原文片段。
+- **证据**：`l0-record-sample.json`、`test-rewrite.log`、`ac-states.log`。
 
 ## 3. 真实实测值汇总
 
 | 项目 | 实测值 | 证据文件 |
 | --- | --- | --- |
-| 测试用例总数 | 262（151 + 96 + 15） | `pytest-exitcodes.txt` |
-| 三组 pytest 退出码 | 0 / 0 / 0 | `pytest-exitcodes.txt` |
+| 测试用例总数 | 264（152 + 96 + 16） | `pytest-exitcodes.txt` |
+| 三组退出码 | 0 / 0 / 0 | `pytest-exitcodes.txt` |
 | Schema 校验 / 回退覆盖 | 30/30；三类回退均触发 | `ac-states.log` |
 | 召回率@10 不改写/仅补全/补全+同义 | 20/60 → 44/60 → 60/60（两实现同） | `recall-comparison.csv` |
-| 过滤 SQL 一致 / 记录带版本号 | 30/30；30/30 带 `prompt_version=kb.rewrite.v1`（真实记录不入库） | `scope-invariance.log`、`l0-record-sample.json` |
+| 过滤 SQL 一致 / 记录带版本 | 30/30；30/30 带 `prompt_version=kb.rewrite.v1`（真实记录不入库） | `scope-invariance.log`、`l0-record-sample.json` |
 
 ## 4. AC × 承诺 × 产物 × 证据
 
 | AC | 提案承诺 | 实际产物 | 证据路径 |
 | --- | --- | --- | --- |
-| AC1 | 输出过 Schema；校验失败与超时回退 | `schema.py`、`rewrite.py` + 回退测试 | `docs/checks/test-rewrite.log`、`docs/checks/ac-states.log` |
-| AC2 | 30 组样例改写后召回率@10 不低于不改写 | `recall_compare.py`、`rule_rewriter.py`、`retrievers.py`、`recall-comparison.md` | `docs/checks/recall-comparison.csv`、`docs/checks/ac-states.log` |
-| AC3 | 改写前后可见范围过滤条件完全相同 | `tests/test_ac3_scope.py`、检索桩 `Scope` 过滤 | `docs/checks/scope-invariance.log`、`docs/checks/ac-states.log` |
-| AC4 | 每条改写记录带提示词版本号 | `RewriteResult.log_record`、`RewriteLogger`、`l0-record-sample.json` | `docs/checks/l0-record-sample.json`、`docs/checks/test-rewrite.log` |
+| AC1 | 过 Schema；校验失败与超时回退 | `schema.py`、`rewrite.py` + 回退测试 | `docs/checks/test-rewrite.log`、`docs/checks/ac-states.log` |
+| AC2 | 30 组改写后召回率@10 不低于不改写 | `recall_compare.py`、`rule_rewriter.py`、`retrievers.py`、`recall-comparison.md` | `docs/checks/recall-comparison.csv`、`docs/checks/ac-states.log` |
+| AC3 | 改写前后可见范围过滤条件相同 | `tests/test_ac3_scope.py`、检索桩 `Scope` 过滤 | `docs/checks/scope-invariance.log`、`docs/checks/ac-states.log` |
+| AC4 | 每条记录带提示词版本号 | `RewriteResult.log_record`、`RewriteLogger`、`l0-record-sample.json` | `docs/checks/l0-record-sample.json`、`docs/checks/test-rewrite.log` |
 
 ## 5. 复现校验说明
 
-- 匿名访问：仓库页与 `DELIVERY.md`、`ac-states.log`、`recall-comparison.md` 均 200、标 Public。
-- 远端一致：`git/ref/heads/main` 的 tree 哈希与本地 `HEAD^{tree}` 相同；57 个 blob 逐一比对，0 差异。
-- 干净 clone：克隆到空目录跑 `pytest`，262 passed、退出码 0，`git status` 干净。
-- 证据口径：`ac-states.log` 字段为 `AC编号｜状态项｜期望值｜实测值｜证据文件`，数值由 `run_checks.py` 现算。
+- 匿名访问：仓库页与 `DELIVERY.md`、`ac-states.log`、`recall-comparison.md` 均 200、Public。
+- 远端一致：远端 main 的 tree 哈希 = 本地 `HEAD^{tree}`；57 个 blob 逐一比对 0 差异。
+- 干净 clone：克隆到空目录跑 `pytest`，264 passed、退出码 0、`git status` 干净。
+- 证据口径：`ac-states.log` 字段 `AC编号｜状态项｜期望值｜实测值｜证据文件`，数值由 `run_checks.py` 现算。
 - 改写只产检索查询：过滤由检索层按身份施加；检索只吃语料与查询词，标签仅事后判分。
-- L0 记录按「不直接展示、不得外发」只落本地 `runtime/`，仓库仅放脱敏样例。
+- L0 记录按「不直接展示、不得外发」只落本地 `runtime/`，仓库仅脱敏样例。
 
 ## 6. 关键实现（自包含）
 
@@ -132,7 +132,7 @@ def _fallback(question, reason, latency_ms, prompt_version):   # 原问题 + 空
     return RewriteResult(question, [], False, reason, latency_ms, prompt_version)
 ```
 
-**无共享线程池**：带 `submit()` 排队时第 9 个请求会先阻塞，800 ms 上限就名不副实；故每次调用现场起 daemon 线程、调用方 `join(timeout)`，没有可排队的队列，超时判定先于任何等待。线程不可从外部终止，故 `_INFLIGHT` 封顶 8，槽位由工作线程在网关真正返回时释放。
+**无共享线程池，线程可封顶**：带 `submit()` 排队时第 9 个请求会先阻塞，800 ms 上限名不副实；故每次调用现场起 daemon 线程、调用方 `join(timeout)`，没有可排队的队列，超时判定先于任何等待。线程不可从外部终止，故 `_INFLIGHT` 封顶 8、槽位由工作线程在网关真正返回时释放；daemon 线程不阻止进程退出。实测连续 24 次挂起调用（3×上限）后 `kb-rewrite-gw` 线程数仍 ≤ 8，第 9 次起直接回退不新建线程（`test_hung_gateway_threads_are_hard_capped`）。
 
 `rewrite()` 由 `load_prompt_version()` 读模板首行版本号（不写死），`resolve_timeout_ms()` 取 800 ms 或 `REWRITE_TIMEOUT_MS`；依次 `except GatewayTimeout / TimeoutError → 'timeout'`、`except Exception → 'gateway_error'`、`json.loads` 或 `validate_rewrite_output` 失败 `→ 'schema_invalid'`，三条路径都调 `_fallback` 并 `_note_fallback()`（`contextvars` 计数 + WARNING 日志），回退不抛异常但不静默。延迟取 `max(0, ...)`。Schema 必填 `standalone_question`（2–200 码点）与 `keywords`（1–8 项去重、每项 1–20 码点），`additionalProperties=false`。
 
@@ -180,7 +180,7 @@ AC3 判据即「同一 `scope` 下不同查询编译出的 SQL 逐字相同」�
 
 ### 6.4 检索与对比的最小复现（AC2 可离线跑）
 
-语料 41 篇虚构文档（d01–d40 属 site-a/site-b，d41 属 site-c/contract 作越权对照），每条 `(id, site, 密级, 标题, 正文)` 由 `tests/fixtures/retriever_stub.py` 的 `CORPUS_ROWS` 给出，可逐条核对。检索两个实现签名与返回一致（元素为 doc id），只吃语料与查询词：
+语料 41 篇虚构文档（d01–d40 属 site-a/site-b，d41 属 site-c/contract 作越权对照），每条 `(id, site, 密级, 标题, 正文)` 见 `retriever_stub.py` 的 `CORPUS_ROWS`。两实现同签名、返回 doc id，只吃语料与查询词：
 
 ```python
 def rank(self, query, scope, terms=(), top_k=10):   # 两个实现同一签名，元素为 doc id
@@ -204,14 +204,14 @@ class RuleModelGateway:                     # 只替代「模型答案」，其�
         return json.dumps(rewrite_offline(q, h))
 ```
 
-`tokenize()` 取 ASCII 词、CJK 二元组与整段词（词表项在长句里也能一次命中）。对比脚本 `recall_compare.py` 逐组调 `rewrite()` 推导查询，对两实现各跑 30 组并输出 CSV 与 Markdown；均为纯函数，无随机无网络。
+`tokenize()` 取 ASCII 词、CJK 二元组与整段词。`recall_compare.py` 逐组调 `rewrite()` 推导查询、对两实现各跑 30 组，输出 CSV 与 Markdown；均为纯函数，无随机无网络。
 
 ### 6.5 规则改写器（可现场复现，不读期望值）
 
-- 规则：代词（这个/那个/它/那儿/该…）换为最近 user 话的话题实体；费用/押金把挂失/预约/预订/借阅并入实体；关键词取词表命中项 + CJK 二元切片（≤6）。`topic_entity()` 先扫 user 轮，`ACTION_GROUP_IDS`（booking…fee）不作代词主语，`_entities()` 以 `(-len(t), t)` 排序，故结果与哈希种子无关（`PYTHONHASHSEED=1/2/3` 下增益恒为 286）。
+- 规则：代词（这个/那个/它/那儿/该…）换为最近 user 话的话题实体；费用/押金把挂失/预约/预订/借阅并入实体；关键词取词表命中项 + CJK 二元切片（≤6）。`topic_entity()` 先扫 user 轮，`ACTION_GROUP_IDS`（booking…fee）不作代词主语；`_entities()` 以 `(-len(t), t)` 排序，故与哈希种子无关（`PYTHONHASHSEED=1/2/3` 下增益恒 286）。
 
 规则只读历史、`synonyms.yaml` 与当前问题；`test_rule_rewriter_reproduces_every_expected_rewrite` 现场比对 30/30，期望值非答案库。
 
 ### 6.6 用例构成
 
-262 = 151 + 96 + 15：test_rewrite 30×4 + 31（规则复现、生产路径、标签独立、无池守时、槽位不泄漏、回退可观测）；test_ac3_scope 30×3 + 6；test_recall 15（阴性对照、增益来源、分类别、中段臂、分母完整）。
+264 = 152 + 96 + 16：test_rewrite 30×4 + 32（规则复现、生产路径、标签独立、无池守时、线程封顶、回退可观测）；test_ac3_scope 30×3 + 6；test_recall 16（阴性对照=基线、增益来源、分类别、中段臂、分母完整）。

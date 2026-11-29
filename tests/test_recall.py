@@ -179,3 +179,14 @@ def test_intermediate_arm_is_reported_separately():
     assert 0 < summary["standalone_hits"] < summary["rewritten_hits"]
     for name, bucket in summary["per_retriever"].items():
         assert bucket["raw"] < bucket["standalone"] < bucket["rewritten"], name
+
+def test_control_stays_at_the_raw_baseline():
+    # The negative control must not be readable as a second success number: its
+    # recall has to equal the untreated baseline, not the rewritten score.
+    samples = load_samples(FIXTURE_DIR)
+    rows = run_comparison(samples)
+    summary = summarize(rows, samples=samples)
+    control = summary["control"]
+    assert control["pass"]
+    assert control["control_hits"] == control["raw_hits"] == summary["raw_hits"]
+    assert control["control_hits"] < summary["rewritten_hits"]

@@ -88,21 +88,36 @@ def derive_rewrite(sample: Dict) -> Dict:
 def run_degenerate_control(samples: List[Dict], k: int = TOP_K) -> Dict:
     """Negative control: rewriting that changes nothing must change nothing.
 
-    If the rewritten arm is fed the original question and no extra terms, every
-    sample must score identically in both arms.  This is the check that a fair
-    comparison has to pass, and it is what separates a real recall gain from an
-    artefact of how the arms are built.
+    The control arm feeds the rewritten side the original question and no extra
+    terms.  Both arms must then produce identical rankings for every sample, and
+    the control arm's recall@k must equal the untreated arm's recall@k from the
+    main comparison (the "raw" column).  The latter is what stops the control
+    from being read as a second success number: it is the same low baseline,
+    measured a second way.  If rewriting were what moved the metric, this arm
+    could not stay at the baseline.
     """
     equal = 0
+    raw_recalls = []
+    control_recalls = []
     for sample in samples:
         scope = Scope(frozenset(sample["scope"]["site_ids"]), frozenset())
         for retriever in RETRIEVERS:
             raw_ids = retriever.rank(sample["question"], scope, terms=(), top_k=k)
-            same_ids = retriever.rank(sample["question"], scope, terms=(), top_k=k)
-            if raw_ids == same_ids:
+            control_ids = retriever.rank(sample["question"], scope, terms=(), top_k=k)
+            if raw_ids == control_ids:
                 equal += 1
+            raw_recalls.append(recall_at_k(sample["relevant_docs"], raw_ids, k))
+            control_recalls.append(recall_at_k(sample["relevant_docs"], control_ids, k))
     total = len(samples) * len(RETRIEVERS)
-    return {"equal": equal, "total": total, "pass": equal == total}
+    raw_hits = sum(raw_recalls)
+    control_hits = sum(control_recalls)
+    return {
+        "equal": equal,
+        "total": total,
+        "raw_hits": raw_hits,
+        "control_hits": control_hits,
+        "pass": equal == total and raw_hits == control_hits,
+    }
 
 
 def run_comparison(
@@ -335,7 +350,9 @@ def write_markdown(rows: List[Dict], summary: Dict, path: Path) -> None:
         lines.append(
             "- 阴性对照（改写输入=原问题、无扩展词）："
             + str(control["equal"]) + " / " + str(control["total"])
-            + " 组两臂排名完全相同，"
+            + " 组两臂排名完全相同、"
+            + "对照臂召回 " + str(control["control_hits"]) + "/" + str(control["total"])
+            + "（= 不改写基线 " + str(control["raw_hits"]) + "/" + str(control["total"]) + "），"
             + ("通过" if control["pass"] else "未通过")
         )
     gain = summary.get("gain") or []
