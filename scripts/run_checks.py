@@ -217,17 +217,21 @@ def main() -> int:
         + "timeout 回退触发 1 次，默认超时 "
         + "800 ms｜docs/checks/test-rewrite.log",
         "AC2｜召回率@10｜30 组样例上改写后召回率@10 不低于不改写｜"
-        + "改写后 "
+        + "两种检索实现各 30 组：改写后共 "
         + str(summary["rewritten_hits"])
-        + "/30（均值 "
+        + " 命中（"
+        + str(summary["rows"])
+        + " 组，召回率 "
         + str(summary["rewritten_recall@k"])
-        + "）≥ 不改写 "
+        + "），不改写共 "
         + str(summary["raw_hits"])
-        + "/30（均值 "
+        + " 命中（召回率 "
         + str(summary["raw_recall@k"])
-        + "），"
+        + "）；"
         + str(summary["not_lower_count"])
-        + "/30 组不低于｜docs/checks/recall-comparison.csv,docs/checks/recall-comparison.md",
+        + "/"
+        + str(summary["rows"])
+        + " 条记录不低于｜docs/checks/recall-comparison.csv,docs/checks/recall-comparison.md",
         "AC3｜可见范围过滤条件｜改写前后过滤条件完全相同｜"
         + str(scope_same)
         + "/30 组改写前后编译 SQL 文本完全一致；越权文档 d41 在 3 组查询下均不可见｜"

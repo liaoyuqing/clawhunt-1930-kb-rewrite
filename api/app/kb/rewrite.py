@@ -17,6 +17,7 @@ raises.
 """
 from __future__ import annotations
 
+import concurrent.futures
 import json
 import os
 import re
@@ -199,7 +200,30 @@ def render_prompt(
 
 
 def _elapsed_ms(start: float) -> int:
-    return int((time.monotonic() - start) * 1000)
+    """Elapsed milliseconds, clamped at zero for clock coarsening."""
+    return max(0, int((time.monotonic() - start) * 1000))
+
+
+_EXECUTOR = concurrent.futures.ThreadPoolExecutor(
+    max_workers=8, thread_name_prefix="kb-rewrite-gw"
+)
+
+
+def call_with_deadline(gateway: Any, prompt: str, timeout_ms: int) -> str:
+    """Enforce the deadline locally, independent of the gateway's cooperation.
+
+    The gateway call runs on a worker thread and the caller waits at most
+    timeout_ms for it.  A gateway that ignores its own deadline therefore
+    cannot block the request path: the wait returns control immediately and the
+    caller falls back.  (A daemon-like worker is left to finish on its own; it
+    holds no request state because the result is discarded.)
+    """
+    future = _EXECUTOR.submit(gateway.complete, prompt, timeout_ms=timeout_ms)
+    try:
+        return future.result(timeout=timeout_ms / 1000.0)
+    except concurrent.futures.TimeoutError as exc:
+        future.cancel()
+        raise GatewayTimeout("gateway exceeded " + str(timeout_ms) + " ms") from exc
 
 
 def _fallback(
@@ -250,7 +274,7 @@ def rewrite(
 
     started = time.monotonic()
     try:
-        raw = gateway.complete(prompt, timeout_ms=deadline)
+        raw = call_with_deadline(gateway, prompt, deadline)
     except GatewayTimeout:
         return _fallback(question, FALLBACK_TIMEOUT, _elapsed_ms(started), prompt_version)
     except TimeoutError:
@@ -262,7 +286,9 @@ def rewrite(
     except Exception:
         return _fallback(question, FALLBACK_GATEWAY, _elapsed_ms(started), prompt_version)
 
-    latency_ms = _elapsed_ms(started)
+    # Measured elapsed time is clamped at zero so a coarsened monotonic clock
+    # can never produce a negative latency in a log record.
+    latency_ms = max(0, _elapsed_ms(started))
     if latency_ms > deadline:
         return _fallback(question, FALLBACK_TIMEOUT, latency_ms, prompt_version)
 

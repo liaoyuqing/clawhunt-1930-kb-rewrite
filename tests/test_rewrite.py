@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+import time
 from pathlib import Path
 
 import pytest
@@ -272,3 +273,30 @@ def test_rewrite_logger_appends_jsonl(tmp_path):
         assert json.loads(line)["prompt_version"] == PROMPT_VERSION
         assert json.loads(line)["level"] == "L0"
         assert json.loads(line)["not_for_display"] is True
+
+def test_deadline_enforced_even_if_gateway_hangs():
+    # A gateway that ignores its own deadline must not block the caller: the
+    # module enforces the deadline locally on a worker thread.
+    class HangingGateway:
+        def complete(self, prompt, *, timeout_ms):
+            time.sleep(2.0)
+            return json.dumps(
+                {'standalone_question': '工位怎么预约', 'keywords': ['工位']},
+                ensure_ascii=False,
+            )
+
+    started = time.monotonic()
+    result = _rewrite('工位怎么预约', [], HangingGateway(), timeout_ms=100)
+    elapsed_ms = (time.monotonic() - started) * 1000
+    assert result.fallback_reason == 'timeout'
+    assert result.standalone_question == '工位怎么预约'
+    assert result.keywords == []
+    # 本地兜底必须在接近截止时间处返回，而不是等网关自己结束
+    assert elapsed_ms < 1000, elapsed_ms
+
+
+def test_latency_is_never_negative():
+    result = _rewrite('工位怎么预约', [], GatewayStub(raise_error=True))
+    assert result.latency_ms >= 0
+    record = result.log_record('2026-11-29T00:00:00Z')
+    assert record['latency_ms'] >= 0
