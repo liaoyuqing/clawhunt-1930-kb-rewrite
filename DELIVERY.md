@@ -95,5 +95,5 @@ python scripts/run_checks.py
 - 所有数值均由 `scripts/run_checks.py` 在仓库根实际执行得到，脚本先跑三组 pytest 再生成证据，未手工填写任何结果。
 - `docs/checks/ac-states.log` 字段固定为 `AC编号｜状态项｜期望值｜实测值｜证据文件`，与正文逐条一致。
 - 改写结果仅用于检索查询；可见范围过滤由检索层按用户身份施加，改写模块不接收、不修改任何可见范围参数。
-- 公开可访问性已实测：未登录状态下打开仓库主页、读取 `docs/checks/ac-states.log` 与 `DELIVERY.md` 均返回 200，仓库标记为非私有（public），默认分支为 main。
+- 公开可访问性已实测：未登录（不带任何凭据）调用公开接口读取仓库元信息返回 200 且 `private=false`、默认分支 `main`；同样匿名读取 `DELIVERY.md` 与 `docs/checks/ac-states.log` 均返回 200 并取回正文。
 - 提交前已把远端 main 的完整文件树匿名重建到本地目录，对其运行 `python -m pytest tests`，实测 241 passed、退出码 0、文件数 55，与仓库内证据一致。
