@@ -3,10 +3,10 @@
 说明: 汇总行的耗时已归一为 <elapsed>，用例数与退出码为实测原值
 退出码: 0
 --- stdout ---
-........................................................................ [ 47%]
-........................................................................ [ 94%]
-.........                                                                [100%]
-153 passed <elapsed>
+........................................................................ [ 46%]
+........................................................................ [ 93%]
+..........                                                               [100%]
+154 passed <elapsed>
 
 --- stderr ---
 C:\Users\Administrator\.venvs\hf-bgm\Lib\site-packages\pytest_asyncio\plugin.py:306: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.

@@ -212,18 +212,42 @@ def _elapsed_ms(start: float) -> int:
     return max(0, int((time.monotonic() - start) * 1000))
 
 
-# A thread cannot be killed from outside in Python, so the only sound defence
-# against a gateway that hangs is to bound how many such threads may exist.
-# Each call gets its own daemon worker and the caller joins it with the
-# deadline; the semaphore caps the live workers, and a caller may wait a short
-# bounded while for a slot before giving up.  No work queue and no shared pool
-# exist, so there is nothing that can block before the deadline is armed.
+# A gateway call must never block the request path, but an upstream that never
+# answers cannot be abandoned for free: the worker thread is stuck inside the
+# gateway and keeps that call's prompt alive.  Two bounds keep it contained:
+#
+#  * how many calls may be in flight at once (_INFLIGHT), so a burst cannot
+#    become unbounded threads;
+#  * how many deadline-missed workers may exist at all (_HUNG).  A worker that
+#    misses the deadline is remembered; the list is pruned by liveness, and once
+#    GRAVEYARD_LIMIT of them are still alive the upstream is treated as unhealthy:
+#    further calls are refused and therefore fall back instead of piling up.
+#
+# Slots are held by the worker itself and released only when the gateway really
+# returns, so the accounting can never disagree with the thread count.
 MAX_INFLIGHT = 8
+
+# Deadline-missed workers that may still be alive at the same time.
+GRAVEYARD_LIMIT = MAX_INFLIGHT
 
 # Under load a caller may briefly wait for a free slot, but only within a small
 # fixed slice so the wait can never eat the whole deadline.
 SLOT_WAIT_MS = 50
 _INFLIGHT = threading.BoundedSemaphore(MAX_INFLIGHT)
+_HUNG: List[threading.Thread] = []
+_HUNG_LOCK = threading.Lock()
+
+
+def prune_hung() -> int:
+    """Drop finished workers from the abandoned list; return how many remain."""
+    with _HUNG_LOCK:
+        _HUNG[:] = [worker for worker in _HUNG if worker.is_alive()]
+        return len(_HUNG)
+
+
+def abandoned() -> int:
+    """Number of deadline-missed workers still waiting on the gateway."""
+    return prune_hung()
 
 
 def call_with_deadline(gateway: Any, prompt: str, timeout_ms: int) -> str:
@@ -233,8 +257,14 @@ def call_with_deadline(gateway: Any, prompt: str, timeout_ms: int) -> str:
     is what actually enforces the deadline: the call cannot block the request
     path, whatever the gateway does.  A saturated pool waits at most SLOT_WAIT_MS
     for a slot and then refuses, so load causes a bounded delay rather than
-    dropping every call the moment eight are in flight.
+    dropping every call the moment eight are in flight.  If too many earlier
+    calls are still stuck in the gateway, this call is refused immediately so
+    the caller falls back rather than adding another stuck thread.
     """
+    if prune_hung() >= GRAVEYARD_LIMIT:
+        # Every abandoned worker is still inside the gateway.  Another one
+        # would only add to the same pile, so fail fast into the fallback path.
+        raise GatewayTimeout("gateway calls abandoned without returning")
     deadline = time.monotonic() + timeout_ms / 1000.0
     wait_s = min(timeout_ms, SLOT_WAIT_MS) / 1000.0
     if not _INFLIGHT.acquire(timeout=wait_s):
@@ -258,12 +288,15 @@ def call_with_deadline(gateway: Any, prompt: str, timeout_ms: int) -> str:
     thread.start()
     thread.join(max(0.0, deadline - time.monotonic()))
     if thread.is_alive():
+        # Remember the worker so it counts against the abandoned bound until it
+        # really ends; pruning above removes it once the gateway returns.
+        with _HUNG_LOCK:
+            _HUNG.append(thread)
         raise GatewayTimeout("gateway exceeded " + str(timeout_ms) + " ms")
     kind, payload = box.get_nowait()
     if kind == "error":
         raise payload
     return payload
-
 
 def in_flight() -> int:
     """Number of gateway slots currently taken (for metrics and tests)."""

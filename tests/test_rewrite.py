@@ -389,6 +389,48 @@ def test_hung_gateway_threads_are_hard_capped():
     assert during - before <= module.MAX_INFLIGHT, (before, during)
 
 
+def test_abandoned_workers_are_bounded_and_pruned():
+    # A gateway that never returns must not let dead work accumulate: each
+    # missed deadline is remembered, and once the abandoned bound is reached the
+    # next call is refused outright instead of spawning one more stuck thread.
+    import threading as _threading
+
+    from app.kb import rewrite as module
+
+    release = _threading.Event()
+
+    class ForeverGateway:
+        def complete(self, prompt, *, timeout_ms):
+            release.wait(30)
+            return '{}'
+
+    started = time.monotonic()
+    try:
+        for _ in range(module.GRAVEYARD_LIMIT + 2):
+            result = _rewrite('工位怎么预约', [], ForeverGateway(), timeout_ms=30)
+            assert result.fallback_reason == 'timeout'
+        # The bound is what stops us, not the thread pool: with abandoned calls
+        # holding every slot, refusal is immediate.
+        fast = time.monotonic()
+        refused = _rewrite('工位怎么预约', [], ForeverGateway(), timeout_ms=800)
+        assert refused.fallback_reason == 'timeout'
+        assert (time.monotonic() - fast) < 0.3
+        assert module.abandoned() <= module.GRAVEYARD_LIMIT
+        assert module.abandoned() >= 1
+    finally:
+        release.set()
+    # Once the upstream returns, the workers end and the list prunes itself, so
+    # a later call is served normally rather than staying blocked forever.
+    for _ in range(200):
+        if module.abandoned() == 0:
+            break
+        time.sleep(0.05)
+    assert module.abandoned() == 0
+    ok = _rewrite('工位怎么预约', [], _OkGateway(), timeout_ms=800)
+    assert ok.fallback_reason is None
+    assert (time.monotonic() - started) < 60
+
+
 class _OkGateway:
     def complete(self, prompt, *, timeout_ms):
         return json.dumps({'standalone_question': '工位怎么预约', 'keywords': ['工位']},
