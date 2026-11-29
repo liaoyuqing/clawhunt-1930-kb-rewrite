@@ -84,7 +84,7 @@ def test_weak_rewrite_does_not_improve_recall():
 def test_comparison_evidence_files_written():
     samples = load_samples(FIXTURE_DIR)
     rows = run_comparison(samples)
-    summary = summarize(rows)
+    summary = summarize(rows, samples=samples)
     write_csv(rows, CSV_PATH)
     write_markdown(rows, summary, MD_PATH)
     assert CSV_PATH.exists() and MD_PATH.exists()
