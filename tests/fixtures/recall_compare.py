@@ -1,4 +1,4 @@
-﻿"""Retrieval recall@10 comparison: raw question vs rewritten question.
+"""Retrieval recall@10 comparison: raw question vs rewritten question.
 
 AC2 requires that, over the 30 fictional multi-turn samples, the retrieval
 recall@10 obtained with the rewritten query (+ expanded keywords) is not lower
@@ -16,10 +16,9 @@ from pathlib import Path
 from typing import Dict, List
 
 from app.kb.rewrite import DEFAULT_TIMEOUT_MS, expand_keywords, load_synonyms, rewrite
-from fixtures.gw_stub import extract_current_question, extract_history
 from fixtures.retriever_stub import Scope
 from fixtures.retrievers import RETRIEVERS
-from fixtures.rule_rewriter import rewrite_offline
+from fixtures.rule_answerer import RulePrompter, answer as rule_answer
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 FIXTURE_DIR = REPO_ROOT / "tests" / "fixtures" / "rewrite"
@@ -44,25 +43,15 @@ def recall_at_k(
     return 1 if set(relevant_ids) & top else 0
 
 
-class RuleModelGateway:
-    """Stand-in for S5-GW: answers the rewrite prompt with JSON text.
+class RuleModelGateway(RulePrompter):
+    """Stand-in for S5-GW: same object shape, offline deterministic answer.
 
-    The real gateway would answer with the model's JSON.  Offline, the same
-    prompt is answered by the deterministic rules so the call path under test is
-    the production one: rewrite() renders the prompt, enforces the deadline,
-    validates the JSON against the schema and expands the keywords.  Only the
-    model's own answer is substituted, which is exactly what a stub gateway is.
+    The real gateway would answer with the model's JSON.  Here the prompt is
+    answered by the rules in fixtures/rule_answerer.py, so the call path under
+    test is the production one: rewrite() renders the prompt, enforces the
+    deadline, validates the JSON against the schema and expands the keywords.
+    Only the model's own answer is substituted - which is what a gateway stub is.
     """
-
-    def __init__(self) -> None:
-        self.calls: List[Dict] = []
-
-    def complete(self, prompt: str, *, timeout_ms: int) -> str:
-        question = extract_current_question(prompt) or ""
-        history = extract_history(prompt)
-        self.calls.append({"question": question, "timeout_ms": timeout_ms})
-        produced = rewrite_offline(question, history)
-        return json.dumps(produced, ensure_ascii=False)
 
 
 def derive_rewrite(sample: Dict) -> Dict:
@@ -275,12 +264,10 @@ def explain_gain(samples: List[Dict]) -> List[Dict]:
     """
     from fixtures.retriever_stub import tokenize
     from app.kb.rewrite import expand_keywords, load_synonyms
-    from fixtures.rule_rewriter import rewrite_offline
-
     synonyms = load_synonyms()
     rows = []
     for sample in samples:
-        produced = rewrite_offline(sample["question"], sample["history"])
+        produced = rule_answer(sample["question"], sample["history"])
         rewritten_terms = set(tokenize(produced["standalone_question"]))
         for keyword in expand_keywords(produced["keywords"], synonyms):
             rewritten_terms |= set(tokenize(keyword))
@@ -325,7 +312,7 @@ def write_markdown(rows: List[Dict], summary: Dict, path: Path) -> None:
         "- 对比口径：30 组虚构多轮样例，top_k = 10，三种互不相同的确定性检索实现",
         "- 实现一：词元重叠计数；实现二：带语料 IDF 的 BM25；实现三：哈希桶向量余弦（软匹配，部分重叠即得分，对改写最不利）",
         "- 各实现都只从语料文本与查询词打分，不接收标注的相关文档；相关文档只用于计算命中",
-        "- 改写臂：由规则改写器（tests/fixtures/rule_rewriter.py）从对话历史与问题现场推导，",
+        "- 改写臂：由规则应答器（tests/fixtures/rule_answerer.py）从对话历史与问题现场推导，",
         "  不读取样例里的 expected 字段；同义词扩展按 synonyms.yaml",
         "- 不改写臂：原始问题（无关键词扩展）",
         "- 可见范围：同一 Scope 对象用于两臂，改写不改变过滤条件",

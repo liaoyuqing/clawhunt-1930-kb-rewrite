@@ -193,15 +193,15 @@ def test_control_stays_at_the_raw_baseline():
     assert control["control_hits"] == control["raw_hits"] == summary["raw_hits"]
     assert control["control_hits"] < summary["rewritten_hits"]
 
-def test_rule_rewriter_cannot_receive_labels():
+def test_rule_answerer_cannot_receive_labels():
     # The comparison must not be able to leak the answer key into the arm under
-    # test: the offline rewriter takes exactly the question and the history, and
+    # test: the offline answerer takes exactly the question and the history, and
     # the comparison derives the arm from the rewrite() module, not from labels.
     import inspect
 
-    from fixtures.rule_rewriter import rewrite_offline
+    from fixtures.rule_answerer import answer
 
-    params = list(inspect.signature(rewrite_offline).parameters)
+    params = list(inspect.signature(answer).parameters)
     assert params == ["question", "history"], params
     from fixtures.recall_compare import derive_rewrite
 

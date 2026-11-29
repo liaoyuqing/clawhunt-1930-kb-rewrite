@@ -301,15 +301,15 @@ def test_latency_is_never_negative():
     record = result.log_record('2026-11-29T00:00:00Z')
     assert record['latency_ms'] >= 0
 
-def test_rule_rewriter_reproduces_every_expected_rewrite():
+def test_rule_answerer_reproduces_every_expected_rewrite():
     # The recall comparison derives the rewritten arm from rules, so the rules
     # themselves are checked against the recorded expectations: this is the
     # oracle that keeps the derivation honest.
-    from fixtures.rule_rewriter import rewrite_offline
+    from fixtures.rule_answerer import answer
 
     mismatches = []
     for sample in _load_samples():
-        produced = rewrite_offline(sample['question'], sample['history'])
+        produced = answer(sample['question'], sample['history'])
         if produced['standalone_question'] != sample['expected']['standalone_question']:
             mismatches.append(
                 (sample['id'], produced['standalone_question'],
