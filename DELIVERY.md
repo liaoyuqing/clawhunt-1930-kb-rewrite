@@ -183,7 +183,7 @@ class BM25Retriever:
         return [d for _, d in scored[:top_k]]
 ```
 
-`OverlapRetriever` 只数词元交集；语料 41 篇虚构文档（d01–d40 属 site-a/site-b，d41 属 site-c、contract，作越权对照）。两实现各跑 30 组，均得出「改写后不低于不改写」。
+`OverlapRetriever` 是另一实现，**签名与返回类型完全一致**（`rank(query, scope, terms, top_k) -> List[str]`，元素为文档 id），只数词元交集，故两条文本路径互不复用。语料 41 篇虚构文档（d01–d40 属 site-a/site-b，d41 属 site-c、contract，作越权对照）；两实现各跑 30 组，均得出「改写后不低于不改写」。
 ### 6.3 可见范围与改写解耦
 
 ```python
