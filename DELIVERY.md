@@ -15,7 +15,7 @@
 3. 30 组虚构多轮样例与期望结果：`tests/fixtures/rewrite/s01.json` 至 `tests/fixtures/rewrite/s30.json`
 4. 测试：`tests/test_rewrite.py`、`tests/test_ac3_scope.py`、`tests/test_recall.py`
 5. 对比报告：`docs/checks/recall-comparison.md`（附逐组明细 `docs/checks/recall-comparison.csv`）
-6. 机器可读证据：`docs/checks/ac-states.log`、`pytest-exitcodes.txt`、`test-rewrite.log`、`scope-invariance.log`、`test-recall.log`、`l0-records.jsonl`
+6. 机器可读证据：`docs/checks/ac-states.log`、`docs/checks/pytest-exitcodes.txt`、`docs/checks/test-rewrite.log`、`docs/checks/scope-invariance.log`、`docs/checks/test-recall.log`、`docs/checks/l0-record-sample.json`
 
 ## 1. 依赖与运行环境
 
@@ -46,10 +46,10 @@ python scripts/run_checks.py
 
 ### AC2 30 组样例上使用改写后的检索召回率@10 不低于不改写
 
-- **入口 / 输入**：`tests/fixtures/recall_compare.py` 与确定性检索桩 `tests/fixtures/retriever_stub.py`；输入为 30 组样例，每组含原始问题、改写后问题与相关文档。
+- **入口 / 输入**：`tests/fixtures/recall_compare.py` 与两种互不相同的确定性检索实现 `tests/fixtures/retrievers.py`（词元重叠计数、带语料 IDF 的 BM25），二者都基于 `tests/fixtures/retriever_stub.py` 的虚构语料；输入为 30 组样例，每组含原始问题、改写后问题与相关文档。
 - **操作**：`python scripts/run_checks.py`（其中以 `pytest tests/test_recall.py` 运行）。
-- **预期结果**：改写臂（改写后问题 + 同义词扩展关键词）的召回率@10 不低于不改写臂（原始问题）。
-- **实测结果**：top_k=10，改写 30/30 组命中（均值 1.0），不改写 10/30 组命中（均值 0.3333），30/30 组改写后不低于不改写，差值 +0.6667。
+- **预期结果**：改写臂（改写后问题 + 同义词扩展关键词）的召回率@10 不低于不改写臂（原始问题），且两种检索实现各自独立成立。
+- **实测结果**：top_k=10，两种检索实现各 30 组。词元重叠：改写 30/30、不改写 10/30；BM25：改写 30/30、不改写 10/30。合计 60 条记录全部满足改写后不低于不改写，合计召回率 0.3333 → 1.0。检索实现只接收查询与可见范围，不含任何标注输入，相关文档仅用于事后判分。
 - **证据文件**：`docs/checks/recall-comparison.csv`、`docs/checks/recall-comparison.md`、`docs/checks/ac-states.log`。
 
 ### AC3 测试断言改写前后可见范围过滤条件完全相同
@@ -63,37 +63,39 @@ python scripts/run_checks.py
 ### AC4 每条改写记录都带提示词版本号
 
 - **入口 / 输入**：`api/app/kb/rewrite.py` 的 `RewriteResult.log_record` 与 `RewriteLogger`；输入为 30 组样例的改写结果。
-- **操作**：`python scripts/run_checks.py`（其中以 `pytest tests/test_rewrite.py` 运行），脚本把 30 条记录写入 `docs/checks/l0-records.jsonl`。
+- **操作**：`python scripts/run_checks.py`（其中以 `pytest tests/test_rewrite.py` 运行）；30 条真实记录只写入本地 `runtime/` 目录（该目录被 `.gitignore` 排除、不发布），仓库内只保留脱敏后的结构样例 `docs/checks/l0-record-sample.json`。
 - **预期结果**：每条改写记录均含 `prompt_version`，级别为 L0，`not_for_display=True`，且不含原始对话历史。
 - **实测结果**：30/30 条记录带 `prompt_version=kb.rewrite.v1`，级别 L0 共 30 条、`not_for_display` 共 30 条。
-- **证据文件**：`docs/checks/l0-records.jsonl`、`docs/checks/test-rewrite.log`、`docs/checks/ac-states.log`。
+- **证据文件**：`docs/checks/l0-record-sample.json`、`docs/checks/test-rewrite.log`、`docs/checks/ac-states.log`。
 
 ## 3. 真实实测值汇总
 
 | 项目 | 实测值 | 证据文件 |
 | --- | --- | --- |
-| 测试用例总数 | 241（test_rewrite 139、test_ac3_scope 96、test_recall 6） | `docs/checks/pytest-exitcodes.txt` |
+| 测试用例总数 | 245（test_rewrite 139、test_ac3_scope 96、test_recall 10） | `docs/checks/pytest-exitcodes.txt` |
 | 三组 pytest 退出码 | 0 / 0 / 0 | `docs/checks/pytest-exitcodes.txt` |
 | 网关输出 Schema 校验 | 30/30 通过 | `docs/checks/test-rewrite.log` |
 | 回退原因覆盖 | timeout、schema_invalid、gateway_error | `docs/checks/ac-states.log` |
-| 改写臂召回率@10 | 30/30（均值 1.0） | `docs/checks/recall-comparison.csv` |
-| 不改写臂召回率@10 | 10/30（均值 0.3333） | `docs/checks/recall-comparison.csv` |
+| 改写臂召回率@10 | 60/60 条记录（overlap 30/30、bm25 30/30） | `docs/checks/recall-comparison.csv` |
+| 不改写臂召回率@10 | 20/60 条记录（两种实现各 10/30） | `docs/checks/recall-comparison.csv` |
 | 改写前后过滤 SQL 一致 | 30/30 | `docs/checks/scope-invariance.log` |
-| 改写记录带提示词版本号 | 30/30（prompt_version=kb.rewrite.v1） | `docs/checks/l0-records.jsonl` |
+| 改写记录带提示词版本号 | 30/30（prompt_version=kb.rewrite.v1；真实记录不入库，仓库存结构样例） | `docs/checks/l0-record-sample.json` |
 
 ## 4. AC × 提案承诺 × 实际产物 × 证据路径
 
 | AC | 提案承诺 | 实际产物 | 证据路径 |
 | --- | --- | --- | --- |
 | AC1 | 输出过 Schema；校验失败与超时回退 | `api/app/kb/schema.py`、`api/app/kb/rewrite.py` + 回退测试 | `docs/checks/test-rewrite.log`、`docs/checks/ac-states.log` |
-| AC2 | 30 组样例改写后召回率@10 不低于不改写 | `tests/fixtures/recall_compare.py`、`docs/checks/recall-comparison.md` | `docs/checks/recall-comparison.csv`、`docs/checks/ac-states.log` |
+| AC2 | 30 组样例改写后召回率@10 不低于不改写 | `tests/fixtures/recall_compare.py`、`tests/fixtures/retrievers.py`、`docs/checks/recall-comparison.md` | `docs/checks/recall-comparison.csv`、`docs/checks/ac-states.log` |
 | AC3 | 改写前后可见范围过滤条件完全相同 | `tests/test_ac3_scope.py`、检索桩 `Scope` 过滤 | `docs/checks/scope-invariance.log`、`docs/checks/ac-states.log` |
-| AC4 | 每条改写记录带提示词版本号 | `RewriteResult.log_record`、`RewriteLogger`、`docs/checks/l0-records.jsonl` | `docs/checks/l0-records.jsonl`、`docs/checks/test-rewrite.log` |
+| AC4 | 每条改写记录带提示词版本号 | `RewriteResult.log_record`、`RewriteLogger`、`docs/checks/l0-record-sample.json` | `docs/checks/l0-record-sample.json`、`docs/checks/test-rewrite.log` |
 
 ## 5. 复现校验说明
 
 - 所有数值均由 `scripts/run_checks.py` 在仓库根实际执行得到，脚本先跑三组 pytest 再生成证据，未手工填写任何结果。
 - `docs/checks/ac-states.log` 字段固定为 `AC编号｜状态项｜期望值｜实测值｜证据文件`，与正文逐条一致。
 - 改写结果仅用于检索查询；可见范围过滤由检索层按用户身份施加，改写模块不接收、不修改任何可见范围参数。
+- 对比所用的两种检索实现都只从语料文本与查询词打分，函数签名不含任何相关性标注入口；相关文档仅在排序完成后用于计算命中，因此不存在按期望答案硬编码命中的可能。
+- 改写记录属 L0 复核队列数据，按“不直接展示、不得对外发送”的要求只落本地 `runtime/` 目录（git 忽略），公开仓库仅放一份脱敏结构样例用于验证字段。
 - 公开可访问性已实测：未登录（不带任何凭据）调用公开接口读取仓库元信息返回 200 且 `private=false`、默认分支 `main`；同样匿名读取 `DELIVERY.md` 与 `docs/checks/ac-states.log` 均返回 200 并取回正文。
-- 提交前已把远端 main 的完整文件树匿名重建到本地目录，对其运行 `python -m pytest tests`，实测 241 passed、退出码 0、文件数 55，与仓库内证据一致。
+- 提交前已把远端 main 的完整文件树匿名重建到本地目录，对其运行 `python -m pytest tests`，实测 245 passed、退出码 0，文件数与仓库一致，结果与仓库内证据一致。

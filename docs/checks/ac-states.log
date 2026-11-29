@@ -2,6 +2,6 @@ AC编号｜状态项｜期望值｜实测值｜证据文件
 AC1｜JSON Schema 校验｜30 组网关输出全部通过 Schema 校验｜30 组通过（30 组样例）｜docs/checks/test-rewrite.log
 AC1｜校验失败回退｜校验失败时回退为原问题（standalone_question 原样、keywords 为空）｜回退原因覆盖 gateway_error、schema_invalid、timeout｜docs/checks/test-rewrite.log
 AC1｜超时回退｜超时（默认 800 ms）回退为原问题｜timeout 回退触发 1 次，默认超时 800 ms｜docs/checks/test-rewrite.log
-AC2｜召回率@10｜30 组样例上改写后召回率@10 不低于不改写｜改写后 30/30（均值 1.0）≥ 不改写 10/30（均值 0.3333），30/30 组不低于｜docs/checks/recall-comparison.csv,docs/checks/recall-comparison.md
+AC2｜召回率@10｜30 组样例上改写后召回率@10 不低于不改写｜改写后 60/30（均值 1.0）≥ 不改写 20/30（均值 0.3333），60/30 组不低于｜docs/checks/recall-comparison.csv,docs/checks/recall-comparison.md
 AC3｜可见范围过滤条件｜改写前后过滤条件完全相同｜30/30 组改写前后编译 SQL 文本完全一致；越权文档 d41 在 3 组查询下均不可见｜docs/checks/scope-invariance.log
-AC4｜改写记录提示词版本号｜每条改写记录都带提示词版本号｜30/30 条记录带 prompt_version=kb.rewrite.v1；L0 30 条、not_for_display 30 条｜docs/checks/l0-records.jsonl
+AC4｜改写记录提示词版本号｜每条改写记录都带提示词版本号｜30/30 条记录带 prompt_version=kb.rewrite.v1；L0 30 条、not_for_display 30 条（记录体写入本地不可公开路径，仓库仅存结构样例）｜docs/checks/l0-record-sample.json

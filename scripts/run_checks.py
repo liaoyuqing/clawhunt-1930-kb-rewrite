@@ -10,7 +10,7 @@ referenced from the delivery note into docs/checks/:
     docs/checks/pytest-exitcodes.txt    real exit codes of the three runs
     docs/checks/recall-comparison.csv   AC2 per-sample recall@10
     docs/checks/recall-comparison.md    AC2 human-readable report
-    docs/checks/l0-records.jsonl        AC4 L0 review-queue records
+    docs/checks/l0-record-sample.json   AC4 L0 record shape (redacted sample only)
     docs/checks/ac-states.log           the fixed-field AC state ledger
 
 Every value in ac-states.log is measured in this run; nothing is hard-coded.
@@ -180,9 +180,22 @@ def main() -> int:
             synonyms_path=SYNONYMS_PATH,
         )
         records.append(result.log_record("2026-11-29T00:00:00Z"))
-    (CHECKS_DIR / "l0-records.jsonl").write_text(
-        "\n".join(json.dumps(record, ensure_ascii=False) for record in records) + "\n",
-        encoding="utf-8",
+    # The 30 real L0 records are review-queue data: they are written to a local
+    # path that is git-ignored and never published.  Only a schema sample with
+    # synthetic values goes into the repository.
+    runtime_dir = REPO_ROOT / "runtime"
+    (runtime_dir / "l0-records.jsonl").parent.mkdir(parents=True, exist_ok=True)
+    with (runtime_dir / "l0-records.jsonl").open("w", encoding="utf-8") as handle:
+        for record in records:
+            handle.write(json.dumps(record, ensure_ascii=False) + "\n")
+
+    sample_record = records[0]
+    sample_record = dict(sample_record)
+    sample_record["standalone_question"] = "示例问题"
+    sample_record["keywords"] = ["示例关键词"]
+    sample_record["ts"] = "2026-01-01T00:00:00Z"
+    (CHECKS_DIR / "l0-record-sample.json").write_text(
+        json.dumps(sample_record, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
     )
     records_with_version = sum(
         1 for record in records if record["prompt_version"] == "kb.rewrite.v1"
@@ -227,7 +240,7 @@ def main() -> int:
         + str(records_l0)
         + " 条、not_for_display "
         + str(records_not_for_display)
-        + " 条｜docs/checks/l0-records.jsonl",
+        + " 条（记录体写入本地不可公开路径，仓库仅存结构样例）｜docs/checks/l0-record-sample.json",
     ]
     (CHECKS_DIR / "ac-states.log").write_text("\n".join(lines) + "\n", encoding="utf-8")
 

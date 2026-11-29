@@ -2,8 +2,8 @@
 工作目录: E:\AI接单\Clawhunt-2\delivery\work\1930\repo
 退出码: 0
 --- stdout ---
-......                                                                   [100%]
-6 passed in 0.26s
+..........                                                               [100%]
+10 passed in 0.24s
 
 --- stderr ---
 C:\Users\Administrator\.venvs\hf-bgm\Lib\site-packages\pytest_asyncio\plugin.py:306: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
