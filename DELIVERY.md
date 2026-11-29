@@ -30,15 +30,15 @@
 - **入口/输入**：`schema.py`（draft 2020-12，`additionalProperties=false`）、`rewrite.py`；30 组输出+4 类异常网关。
 - **操作**：`pytest tests/test_rewrite.py`。
 - **预期结果**：30/30 过校验；失败/超时/网关异常各回退 `schema_invalid`、`timeout`、`gateway_error`，均返回原问题+空词不抛异常。
-- **实测结果**：153 用例通过、退出码 0；30/30 过校验；三类回退均触发；挂起网关 40 ms 截止下毫秒级回退；槽满有界等待后拒绝；断言确认运行期恒占一槽、跑完归还。
+- **实测结果**：153 用例通过、退出码 0；30/30 过校验；三类回退均触发；挂起网关 40 ms 截止下毫秒级回退；槽满有界等待后拒绝；运行期恒占一槽、跑完归还断言通过。
 - **证据**：`test-rewrite.log`、`ac-states.log`、`pytest-exitcodes.txt`。
 
 ### AC2 30 组样例改写后召回率@10 不低于不改写
 
-- **入口/输入**：`recall_compare.py`、`rule_rewriter.py`（6.5）、`retrievers.py`（重叠/BM25）、`retriever_stub.py`（41 篇语料）；30 组样例。
+- **入口/输入**：`recall_compare.py`、`rule_rewriter.py`（6.5）、`retrievers.py`、`retriever_stub.py`（41 篇语料）；30 组样例。
 - **操作**：`pytest tests/test_recall.py`。
 - **预期结果**：改写臂（`rewrite()` 问题+扩展关键词）召回率@10 不低于不改写臂，两实现各成立。
-- **实测结果**：top_k=10、两实现各 30 组，交付口径（补全后问题+扩展词，原措辞完全丢弃）30/30 vs 不改写 10/30，60 条全不低于，召回率 0.3333 → 1.0；仅追加词臂亦 30/30（扩展词已含实体）。**拆分**：仅补全 22/30，指代补全为主因、同义扩展再补 8 组；**分类别**指代 6/30 → 30/30、同义 4/20 → 20/20、不变 10/10 → 10/10（不变类 20 条仍在分母内）。**阴性对照**：改写臂换成原问题不加词，60/60 排名与原问题臂相同、召回同为 20/60 基线，故增益来自改写。**独立上界**：取人工标注（不经仓库代码）同为 60/60。**增益归因**：新增词元 286 个、30 组全 > 0；推导 30/30 与期望一致，期望仅事后判定。
+- **实测结果**：top_k=10、两实现各 30 组，交付口径（补全后问题+扩展词，原措辞完全丢弃）30/30 vs 不改写 10/30，60 条全不低于，召回率 0.3333 → 1.0；仅追加词臂亦 30/30（扩展词已含实体）。**拆分**：仅补全 22/30，指代补全为主因、同义扩展再补 8 组；**分类别**指代 6/30 → 30/30、同义 4/20 → 20/20、不变 10/10 → 10/10（不变类 20 条仍在分母内）。**阴性对照**：改写臂换成原问题不加词，60/60 排名同原问题臂、召回同 20/60 基线，增益来自改写。**独立上界**：人工标注（不经仓库代码）60/60。**增益归因**：新增词元 286 个、30 组全 > 0；规则推导 30/30 与期望一致，期望仅事后判分。
 - **证据**：`recall-comparison.csv`/`.md`、`ac-states.log`。
 
 ### AC3 断言改写前后可见范围过滤条件完全相同
@@ -52,7 +52,7 @@
 ### AC4 每条改写记录带提示词版本号
 
 - **入口/输入**：`log_record`、`RewriteLogger`；输入 30 组结果。
-- **操作**：`pytest tests/test_rewrite.py`。`RewriteLogger.record()` 以 JSONL 追加写 L0 队列（路径调用方注入）；测试写已 gitignore 的 `runtime/`，仓库存脱敏样例。
+- **操作**：`pytest tests/test_rewrite.py`；`RewriteLogger.record()` 以 JSONL 追加写 L0 队列（路径调用方注入），测试写已 gitignore 的 `runtime/`，仓库存脱敏样例。
 - **预期结果**：每条记录含 `prompt_version`、L0、`not_for_display=True`，不含历史原文。
 - **实测结果**：30/30 带 `prompt_version=kb.rewrite.v1`；L0、`not_for_display=True` 各 30 条；无历史原文。
 - **证据**：`l0-record-sample.json`、`test-rewrite.log`、`ac-states.log`。
@@ -62,10 +62,10 @@
 | 项目 | 实测值 | 证据 |
 | --- | --- | --- |
 | 测试用例总数 | 268（153 + 96 + 19） | `pytest-exitcodes.txt` |
-| 三组退出码 | 0 / 0 / 0 | `pytest-exitcodes.txt` |
+| 退出码 | 0 / 0 / 0 | `pytest-exitcodes.txt` |
 | Schema/回退覆盖 | 30/30；三类回退均触发 | `ac-states.log` |
 | 召回率@10 不改写/仅补全/补全+同义 | 20/60 → 44/60 → 60/60（两实现同） | `recall-comparison.csv` |
-| 过滤 SQL/记录带版本 | 30/30；30/30 带 `prompt_version=kb.rewrite.v1`（真实记录不入库） | `scope-invariance.log`、`l0-record-sample.json` |
+| 过滤 SQL/版本号 | 30/30；30/30 带 `prompt_version=kb.rewrite.v1`（真实记录不入库） | `scope-invariance.log`、`l0-record-sample.json`|
 
 ## 4. AC × 承诺 × 产物 × 证据
 
@@ -78,9 +78,9 @@
 
 ## 5. 复现校验说明
 
-- 匿名访问：仓库页、`DELIVERY.md`、`ac-states.log`、`recall-comparison.md` 均 200；远端 tree = 本地 `HEAD^{tree}`，57 blob 0 差异。
+- 匿名访问（无 token）：仓库元信息与 `DELIVERY.md`、`ac-states.log`、`recall-comparison.md`、提示词、`rewrite.py` 均 200，见 `anon-access.log`；远端 tree = 本地 `HEAD^{tree}`，57 blob 0 差异。
 - 干净 clone：克隆到空目录跑 `pytest`，268 passed、退出码 0、`git status` 干净。
-- 证据口径：`ac-states.log` 五字段 `AC编号｜状态项｜期望值｜实测值｜证据文件`，数值现算。
+- 证据口径：`ac-states.log` 五字段，数值现算。
 - 改写只产检索查询，过滤由检索层按身份施加；检索只吃语料与查询词，标签仅事后判分。L0 记录按「不直接展示、不得外发」只落本地 `runtime/`，仓库仅脱敏样例。
 
 ## 6. 关键实现（自包含）

@@ -261,6 +261,11 @@ def main() -> int:
     print("fallback_reasons:", fallback_reasons)
     print("scope_same:", scope_same, "hidden:", hidden)
     print("records_with_version:", records_with_version, "of", len(records))
+    anon = subprocess.run(
+        [sys.executable, str(REPO_ROOT / "scripts" / "anon_access.py")],
+        capture_output=True, text=True, encoding="utf-8", errors="replace",
+        cwd=str(REPO_ROOT),
+    )  # anonymous reachability, no token in the child environment
     print("ac-states.log written to", CHECKS_DIR / "ac-states.log")
     return 0 if all(code == 0 for code in exit_codes.values()) else 1
 
