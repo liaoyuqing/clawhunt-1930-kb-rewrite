@@ -20,23 +20,23 @@ ClawHunt pid 1930 交付物：会员空间平台 · 问题改写（多轮指代�
 - 依赖见 `requirements.txt`：pydantic、jsonschema、PyYAML、SQLAlchemy、pytest
 - 无第三方境外数据发送 SDK；模型网关在本环境不可达，测试与对比使用接口桩 `tests/fixtures/gw_stub.py`，提示词模板、超时与回退逻辑均为生产形态。
 
-`bash
+```bash
 pip install -r requirements.txt
 python scripts/run_checks.py
-`
+```
 
 预期输出：三组 pytest 全部通过，退出码 0；脚本打印退出码、召回率汇总与记录统计，并生成 `docs/checks/` 下的全部证据文件。
 
 ## 目录结构
 
-`
+```
 api/app/kb/            改写模块（schema.py、rewrite.py、synonyms.yaml）
 prompts/kb_rewrite/    提示词模板 v1
 tests/                 测试与虚构样例
 tests/fixtures/        检索桩、网关桩、同义词扩展、召回对比
 scripts/run_checks.py  一键跑测试并生成机器可读证据
 docs/checks/           证据目录（日志、对比报告、AC 台账、L0 记录）
-`
+```
 
 ## 验收标准对照
 

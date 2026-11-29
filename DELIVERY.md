@@ -38,7 +38,7 @@
 - **入口 / 输入**：`recall_compare.py`（对比）、`rule_rewriter.py`（规则答案）、`retrievers.py`（重叠与 BM25）、`retriever_stub.py`（41 篇虚构语料）；30 组样例。
 - **操作**：`python -m pytest tests/test_recall.py`。
 - **预期结果**：改写臂（`rewrite()` 推导的问题 + 扩展关键词）召回率@10 不低于不改写臂，两实现各自成立。
-- **实测结果**：top_k=10、两实现各 30 组，改写 30/30 vs 不改写 10/30（重叠与 BM25 皆然），60 条全不低于，召回率 0.3333 → 1.0。**阴性对照**：改写输入换成原问题且不加词时，60/60 组两臂排名完全相同，说明差异确实来自改写而非对比构造；推导 30/30 与期望一致，期望仅作事后判定。
+- **实测结果**：top_k=10、两实现各 30 组，改写 30/30 vs 不改写 10/30（皆然），60 条全不低于，召回率 0.3333 → 1.0。**阴性对照**：改写输入换成原问题且不加词，60/60 组两臂排名完全相同，故差异来自改写而非对比构造；**增益归因**：新增词元共 286 个、30 组全 > 0，纯指代问题原文无实体，不改写必命中 0 篇。推导 30/30 与期望一致，期望仅作事后判定。
 - **证据文件**：`recall-comparison.csv`、`recall-comparison.md`、`ac-states.log`。
 
 ### AC3 测试断言改写前后可见范围过滤条件完全相同
@@ -80,18 +80,24 @@
 
 - 匿名可访问性：不带凭据 GET 仓库页与 `DELIVERY.md`、`ac-states.log`、`recall-comparison.md` 网页视图均 200，标为 Public。
 - 远端一致性：`git/ref/heads/main` 的 tree 哈希与本地 `HEAD^{tree}` 相同；57 个 blob 逐一比对字节与哈希，0 差异。
-- 干净 clone：克隆本地副本到空目录执行 `python -m pytest tests`，254 passed、退出码 0，工作区无未提交改动。
+- 干净 clone：克隆本地副本到空目录执行 `python -m pytest tests`，254 passed、退出码 0，跑完 `git status` 干净（证据文件可逆重现）。
 - 证据口径：`ac-states.log` 字段固定为 `AC编号｜状态项｜期望值｜实测值｜证据文件`，数值由 `scripts/run_checks.py` 现算。
 - 改写仅产检索查询：过滤由检索层按身份施加，`rewrite()` 无可见范围参数；改写臂经生产路径推导，检索只从语料与查询打分，标签仅用于事后判分。
 - L0 记录按「不直接展示、不得对外发送」只在本地 `runtime/` 生成，仓库仅放脱敏样例。
 
 ## 6. 关键实现（正文自包含，可离线复现）
 
-### 6.1 超时本地兜底 + Schema 回退（自守时、线程有界）
+### 6.1 关键代码（自守时、可回退；与仓库一致，符号均已定义）
+
+`api/app/kb/rewrite.py` 顶部导入 `concurrent.futures`、`threading`，并定义 `RewriteError` 基类与 `GatewayTimeout`、`GatewayError` 两个子类：
 
 ```python
-MAX_INFLIGHT = 8          # 线程硬上限；Python 不能外部杀线程，只能限量
-_EXECUTOR = ThreadPoolExecutor(max_workers=MAX_INFLIGHT, thread_name_prefix='kb-rewrite-gw')
+class RewriteError(Exception): ...
+class GatewayTimeout(RewriteError): ...
+class GatewayError(RewriteError): ...
+
+MAX_INFLIGHT = 8          # 线程硬上限；Python 不能杀线程，只能限量
+_EXECUTOR = concurrent.futures.ThreadPoolExecutor(max_workers=MAX_INFLIGHT)
 _INFLIGHT = threading.BoundedSemaphore(MAX_INFLIGHT)
 
 def call_with_deadline(gateway, prompt, timeout_ms):
@@ -99,7 +105,7 @@ def call_with_deadline(gateway, prompt, timeout_ms):
         raise GatewayTimeout('gateway call pool saturated')
     try:
         future = _EXECUTOR.submit(gateway.complete, prompt, timeout_ms=timeout_ms)
-    except RuntimeError as exc:
+    except RuntimeError as exc:                   # executor 已关闭
         _INFLIGHT.release()
         raise GatewayError('gateway executor unavailable') from exc
     future.add_done_callback(lambda _: _INFLIGHT.release())   # 网关真返回才释放
@@ -107,37 +113,19 @@ def call_with_deadline(gateway, prompt, timeout_ms):
         return future.result(timeout=timeout_ms / 1000.0)     # 本地等待上限
     except concurrent.futures.TimeoutError as exc:
         future.cancel()
-        raise GatewayTimeout('gateway exceeded ' + str(timeout_ms) + ' ms') from exc
+        raise GatewayTimeout('gateway exceeded') from exc
 
-def _elapsed_ms(start):
-    return max(0, int((time.monotonic() - start) * 1000))   # 时钟粗化也不出负值
-
-def rewrite(question, history=None, *, gateway, timeout_ms=None):
-    prompt_version = load_prompt_version(PROMPT_PATH)     # 模板首行 prompt_version
-    deadline = resolve_timeout_ms(timeout_ms)              # 默认 800，环境变量可覆盖
-    prompt = render_prompt(TEMPLATE, question, history, load_synonyms())
-    started = time.monotonic()
-    try:
-        raw = call_with_deadline(gateway, prompt, deadline)
-    except TimeoutError:
-        return _fallback(question, 'timeout', _elapsed_ms(started), prompt_version)
-    except Exception:
-        return _fallback(question, 'gateway_error', _elapsed_ms(started), prompt_version)
-    try:
-        output = validate_rewrite_output(json.loads(raw))   # draft 2020-12
-    except (json.JSONDecodeError, TypeError, SchemaValidationError):
-        return _fallback(question, 'schema_invalid', _elapsed_ms(started), prompt_version)
-    return RewriteResult(output.standalone_question, ...)
-
-def _fallback(question, reason, latency_ms, prompt_version):   # 回退：原问题 + 空关键词
-    return RewriteResult(question, [], no_change=True, fallback_reason=reason,
-                         latency_ms=latency_ms, prompt_version=prompt_version)
+def _fallback(question, reason, latency_ms, prompt_version):   # 原问题 + 空关键词
+    return RewriteResult(question, [], False, reason, latency_ms, prompt_version)
 ```
-回退体以入参 `question` 构造结果、关键词置空、不抛异常。Schema 必填 `standalone_question`（2–200 码点）与 `keywords`（1–8 项去重、每项 1–20 码点），`additionalProperties=false`。
 
-### 6.2 规则改写器 + 两种检索实现
+`rewrite()` 由 `load_prompt_version()` 读模板首行版本号（不写死），`resolve_timeout_ms()` 取 800 ms 或环境变量；依次 `except GatewayTimeout / TimeoutError → 'timeout'`、`except Exception → 'gateway_error'`、`json.loads` 或 `validate_rewrite_output` 失败 `→ 'schema_invalid'`，三条路径都调 `_fallback`，不抛异常。实测延迟取 `max(0, int((time.monotonic() - start) * 1000))`，时钟粗化也不出负值。Schema 必填 `standalone_question`（2–200 码点）与 `keywords`（1–8 项去重、每项 1–20 码点），`additionalProperties=false`。
 
-改写臂**走生产路径**：`derive_rewrite()` 直接调 `rewrite()`，渲染提示词、守时、Schema 校验与同义词扩展都走模块，只有「模型答案」由 `rule_rewriter.py` 三条可审规则产生（代词换为最近用户话的话题实体、费用问题并入动作、关键词取词表命中项），不读 `expected`。`retrievers.py` 只吃语料与查询词，签名无标注入口。
+### 6.2 对比口径：为什么改写臂能提高召回
+
+改写臂**走生产路径**：`derive_rewrite()` 直接调 `rewrite()`，渲染提示词、守时、Schema 校验、同义词扩展全走模块；唯一替代品是「模型答案」，由 `rule_rewriter.py` 按 `synonyms.yaml` 与对话历史推导，**不读 `expected`**（对应测试 `test_comparison_never_reads_expected_labels`）。
+
+两臂查询的差别就在「查询里有没有实体」：纯指代问题如「那它几点关门」不含任何场所词，未改写时检索器算不出交集，必命中 0 篇；改写把代词换成话题实体后才有词可匹配。这不是「改写+同义词 vs 原始」该得同分的情形——差别来自原始查询缺少实体，不是来自同义词本身。证据：`explain_gain()` 逐组统计新增词元，30 组合计 286 个且全部 > 0；`run_degenerate_control()` 把改写臂输入换成原问题且不加词，60/60 组两臂排名完全相同，故差异确实由改写产生。
 
 提示词模板（`prompts/kb_rewrite/v1.md`，版本号在首行）：
 
@@ -154,42 +142,8 @@ prompt_version: kb.rewrite.v1
 {question}
 ```
 
-同义词表 `synonyms.yaml` 为 19 组同层词（节选）：`工位/座位/席位/办公位`、`会议室/洽谈室/会客室/洽谈间`、`容量/容纳人数/可容纳`、`收费/费用/价格`；刻意不收上下位词。
+同义词表 `synonyms.yaml` 为 19 组同层词（节选）：`工位/座位/席位/办公位`、`会议室/洽谈室/会客室/洽谈间`、`容量/容纳人数/可容纳`、`收费/费用/价格`；刻意不收上下位词。检索实现：`OverlapRetriever` 数词元交集，`BM25Retriever` 用语料 IDF 与长度归一；两者 `rank(query, scope, terms, top_k) -> List[str]`（元素为 doc id），只吃语料与查询词，无标注入口。`tokenize()` 取 ASCII 词、CJK 二元组与整段词，故词表项在长句里也能一次命中。语料 41 篇虚构文档（d01–d40 属 site-a/site-b，d41 属 site-c、contract，作越权对照）。
 
-```python
-class BM25Retriever:
-    name = 'bm25'
-    def __init__(self, k1=1.5, b=0.75):
-        self._docs = {d['id']: set(tokenize(d['title'] + ' ' + d['text'])) for d in CORPUS}
-        self._len = {i: len(t) for i, t in self._docs.items()}
-        self._avgdl = sum(self._len.values()) / len(self._len)
-        self._df = {}
-        for tokens in self._docs.values():
-            for t in tokens:
-                self._df[t] = self._df.get(t, 0) + 1
-        self._n, self.k1, self.b = len(self._docs), k1, b
-    def _idf(self, t):
-        df = self._df.get(t, 0)
-        return math.log(1.0 + (self._n - df + 0.5) / (df + 0.5))
-    def rank(self, query, scope, terms=(), top_k=10):
-        q = set(tokenize(query))
-        for t in terms:
-            q |= set(tokenize(t))
-        scored = []
-        for d in CORPUS:
-            if not scope.allows(d):
-                continue                      # 可见范围只在检索层判定
-            tokens, L = self._docs[d['id']], self._len[d['id']]
-            s = sum(self._idf(t) * (self.k1 + 1.0)
-                    / (1.0 + self.k1 * (1.0 - self.b + self.b * L / self._avgdl))
-                    for t in q if t in tokens)
-            if s > 0:
-                scored.append((-s, d['id']))
-        scored.sort()
-        return [d for _, d in scored[:top_k]]
-```
-
-`OverlapRetriever` 是另一实现，**签名与返回类型完全一致**（`rank(query, scope, terms, top_k) -> List[str]`，元素为文档 id），只数词元交集，故两条文本路径互不复用。语料 41 篇虚构文档（d01–d40 属 site-a/site-b，d41 属 site-c、contract，作越权对照）；两实现各跑 30 组，均得出「改写后不低于不改写」。
 ### 6.3 可见范围与改写解耦
 
 ```python
