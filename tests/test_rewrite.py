@@ -385,3 +385,49 @@ def test_saturated_pool_falls_back_instead_of_queueing():
     assert result.fallback_reason == 'timeout'
     assert result.standalone_question == '工位怎么预约'
     assert elapsed_ms < 200, elapsed_ms
+
+def test_slot_is_held_until_the_caller_returns():
+    # Releasing the slot from a done-callback would let a new call start while
+    # the first caller is still waiting, so max_workers would no longer bound
+    # anything.  The slot must belong to the caller until it returns.
+    from app.kb import rewrite as module
+
+    class SlowGateway:
+        def complete(self, prompt, *, timeout_ms):
+            time.sleep(0.3)
+            return json.dumps(
+                {'standalone_question': '工位怎么预约', 'keywords': ['工位']},
+                ensure_ascii=False,
+            )
+
+    free_before = module._INFLIGHT._value
+    seen = []
+    gateway = SlowGateway()
+
+    def spy(prompt, timeout_ms):
+        seen.append(module._INFLIGHT._value)
+        return gateway.complete(prompt, timeout_ms=timeout_ms)
+
+    class SpyGateway:
+        complete = staticmethod(spy)
+
+    result = _rewrite('工位怎么预约', [], SpyGateway(), timeout_ms=5000)
+    assert result.fallback_reason is None
+    # while the gateway ran, exactly one slot was taken
+    assert seen and seen[0] == free_before - 1, (free_before, seen)
+    # and the caller gave it back on return
+    assert module._INFLIGHT._value == free_before
+
+
+def test_hung_call_hands_the_slot_to_the_callback():
+    from app.kb import rewrite as module
+
+    class HangingGateway:
+        def complete(self, prompt, *, timeout_ms):
+            time.sleep(0.5)
+            return '{}'
+
+    result = _rewrite('工位怎么预约', [], HangingGateway(), timeout_ms=50)
+    assert result.fallback_reason == 'timeout'
+    # the worker is still running, so the slot is still taken by the callback
+    assert module._INFLIGHT._value < module.MAX_INFLIGHT

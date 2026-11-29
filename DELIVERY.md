@@ -30,12 +30,12 @@
 - **入口 / 输入**：`schema.py`（draft 2020-12，`additionalProperties=false`）与 `rewrite.py`；30 组样例输出 + 4 类异常网关（非法 JSON、Schema 不合法、超时、网关异常）。
 - **操作**：仓库根 `python -m pytest tests/test_rewrite.py`。
 - **预期结果**：30/30 组过校验；校验失败 / 超时 / 网关异常分别回退 `schema_invalid`、`timeout`、`gateway_error`，回退返回原问题 + 空关键词且不抛异常。
-- **实测结果**：146 用例通过、退出码 0；30/30 过校验；三类回退均触发；挂起网关在 100 ms 截止下毫秒级回退，池满时直接拒绝而非排队。
+- **实测结果**：148 用例通过、退出码 0；30/30 过校验；三类回退均触发；挂起网关在 100 ms 截止下毫秒级回退，池满直接拒绝而非排队；另断言「槽位归调用方」——网关执行期间恒占一个槽位、返回时在 `finally` 归还。
 - **证据文件**：`test-rewrite.log`、`ac-states.log`、`pytest-exitcodes.txt`。
 
 ### AC2 30 组样例上使用改写后的检索召回率@10 不低于不改写
 
-- **入口 / 输入**：`recall_compare.py`（对比）、`rule_rewriter.py`（规则答案）、`retrievers.py`（重叠与 BM25）、`retriever_stub.py`（41 篇虚构语料）；30 组样例。
+- **入口 / 输入**：`recall_compare.py`（对比）、`rule_rewriter.py`（规则答案，6.5）、`retrievers.py`（重叠与 BM25）、`retriever_stub.py`（41 篇虚构语料）；30 组样例。
 - **操作**：`python -m pytest tests/test_recall.py`。
 - **预期结果**：改写臂（`rewrite()` 推导的问题 + 扩展关键词）召回率@10 不低于不改写臂，两实现各自成立。
 - **实测结果**：top_k=10、两实现各 30 组，改写 30/30 vs 不改写 10/30（皆然），60 条全不低于，召回率 0.3333 → 1.0。**阴性对照**：改写输入换成原问题且不加词，60/60 组两臂排名完全相同，故差异来自改写而非对比构造；**分类别（每类含两实现）**：指代 6/30 → 30/30、同义 4/20 → 20/20、不变 10/10 → 10/10（不变类是基础情形，10 条记录全在 60 行分母内，未被排除）。**增益归因**：新增词元 286 个、30 组全 > 0。推导 30/30 与期望一致，期望仅作事后判定。
@@ -61,7 +61,7 @@
 
 | 项目 | 实测值 | 证据文件 |
 | --- | --- | --- |
-| 测试用例总数 | 256（146 + 96 + 14） | `pytest-exitcodes.txt` |
+| 测试用例总数 | 258（148 + 96 + 14） | `pytest-exitcodes.txt` |
 | 三组 pytest 退出码 | 0 / 0 / 0 | `pytest-exitcodes.txt` |
 | Schema 校验 / 回退覆盖 | 30/30；三类回退均触发 | `ac-states.log` |
 | 召回率@10 改写/不改写 | 60/60 vs 20/60（两实现均 30/30 vs 10/30） | `recall-comparison.csv` |
@@ -80,7 +80,7 @@
 
 - 匿名可访问性：不带凭据 GET 仓库页与 `DELIVERY.md`、`ac-states.log`、`recall-comparison.md` 网页视图均 200，标为 Public。
 - 远端一致性：`git/ref/heads/main` 的 tree 哈希与本地 `HEAD^{tree}` 相同；57 个 blob 逐一比对字节与哈希，0 差异。
-- 干净 clone：克隆到空目录跑 `python -m pytest tests`，256 passed、退出码 0，`git status` 干净。
+- 干净 clone：克隆到空目录跑 `python -m pytest tests`，258 passed、退出码 0，`git status` 干净。
 - 证据口径：`ac-states.log` 字段固定为 `AC编号｜状态项｜期望值｜实测值｜证据文件`，数值由 `run_checks.py` 现算。
 - 改写仅产检索查询：过滤由检索层按身份施加，`rewrite()` 无可见范围参数；改写臂经生产路径推导，检索只从语料与查询打分，标签仅用于事后判分。
 - L0 记录按「不直接展示、不得对外发送」只在本地 `runtime/` 生成，仓库仅放脱敏样例。
@@ -103,17 +103,25 @@ _INFLIGHT = threading.BoundedSemaphore(MAX_INFLIGHT)
 def call_with_deadline(gateway, prompt, timeout_ms):
     if not _INFLIGHT.acquire(blocking=False):     # 池满即拒绝，不排队
         raise GatewayTimeout('gateway call pool saturated')
+    # 槽位归调用方所有：调用方等待期间始终占用，返回时在 finally 释放；
+    # 只有调用方放弃等待（网关挂起）才把释放责任交给 done 回调，
+    # 于是一个卡住的网关最多占住 MAX_INFLIGHT 个线程。
+    handed_off = False
     try:
-        future = _EXECUTOR.submit(gateway.complete, prompt, timeout_ms=timeout_ms)
-    except RuntimeError as exc:                   # executor 已关闭
-        _INFLIGHT.release()
-        raise GatewayError('gateway executor unavailable') from exc
-    future.add_done_callback(lambda _: _INFLIGHT.release())   # 网关真返回才释放
-    try:
-        return future.result(timeout=timeout_ms / 1000.0)     # 本地等待上限
-    except concurrent.futures.TimeoutError as exc:
-        future.cancel()
-        raise GatewayTimeout('gateway exceeded') from exc
+        try:
+            future = _EXECUTOR.submit(gateway.complete, prompt, timeout_ms=timeout_ms)
+        except RuntimeError as exc:               # executor 已关闭
+            raise GatewayError('gateway executor unavailable') from exc
+        try:
+            return future.result(timeout=timeout_ms / 1000.0)
+        except concurrent.futures.TimeoutError as exc:
+            future.cancel()
+            handed_off = True
+            future.add_done_callback(lambda _: _INFLIGHT.release())
+            raise GatewayTimeout('gateway exceeded') from exc
+    finally:
+        if not handed_off:
+            _INFLIGHT.release()
 
 def _fallback(question, reason, latency_ms, prompt_version):   # 原问题 + 空关键词
     return RewriteResult(question, [], False, reason, latency_ms, prompt_version)
@@ -162,6 +170,12 @@ def build_search_statement(query_text, scope, top_k=10):
 
 AC3 判据即「同一 `scope` 下不同查询编译出的 SQL 文本逐字相同」；`rewrite()` 无 scope / site / classification 参数。
 
+
+### 6.5 规则改写器（可现场复现，不读期望值）
+
+`tests/fixtures/rule_rewriter.py` 用三条规则产生「模型答案」：代词（这个/那个/它/那儿/该…）换成最近一轮 **user** 话里的话题实体；费用或押金问题把 TRANSACTIONAL（挂失/预约/预订/借阅）动作并入实体后；关键词取词表命中项 + CJK 二元组切片，上限 6。`topic_entity()` 先扫 user 轮（否则助手回复里的地点词会抢走代词主语），`ACTION_GROUP_IDS`（booking/checkout/opening/closing/capacity/fee）被排除在可作代词主语的名词表之外。`_entities()` 用 `key=lambda t: (-len(t), t)` 排序，去掉集合遍历顺序。
+
+三步规则只读对话历史、`synonyms.yaml` 与当前问题；`test_rule_rewriter_reproduces_every_expected_rewrite` 现场比对 30/30，故期望值不是被判分的答案库。`_entities()` 用 `key=lambda t: (-len(t), t)` 排序，去掉集合遍历顺序，`PYTHONHASHSEED=1/2/3` 下增益合计恒为 286。
 ### 6.4 用例构成
 
-256 = 146 + 96 + 14：test_rewrite 30 组 × 4 项 + 26（规则复现、生产路径、标签独立性、线程饱和）；test_ac3_scope 30 × 3 + 6；test_recall 14（阴性对照、增益来源、分类别分母、未变记录仍在分母）。
+258 = 148 + 96 + 14：test_rewrite 30 组 × 4 项 + 28（规则复现、生产路径、标签独立性、槽位归属与线程饱和）；test_ac3_scope 30 × 3 + 6；test_recall 14（阴性对照、增益来源、分类别分母、未变记录仍在分母）。

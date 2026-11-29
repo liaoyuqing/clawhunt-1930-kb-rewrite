@@ -228,17 +228,26 @@ def call_with_deadline(gateway: Any, prompt: str, timeout_ms: int) -> str:
     """
     if not _INFLIGHT.acquire(blocking=False):
         raise GatewayTimeout("gateway call pool saturated")
+    # The slot is released on the caller thread as soon as the call returns, so
+    # the caller's own wait is always covered by the slot.  Only when the caller
+    # gives up on a hung gateway does ownership move to the done callback, which
+    # releases the slot when that worker really finishes.
+    handed_off = False
     try:
-        future = _EXECUTOR.submit(gateway.complete, prompt, timeout_ms=timeout_ms)
-    except RuntimeError as exc:  # executor already shut down
-        _INFLIGHT.release()
-        raise GatewayError("gateway executor unavailable") from exc
-    future.add_done_callback(lambda _: _INFLIGHT.release())
-    try:
-        return future.result(timeout=timeout_ms / 1000.0)
-    except concurrent.futures.TimeoutError as exc:
-        future.cancel()
-        raise GatewayTimeout("gateway exceeded " + str(timeout_ms) + " ms") from exc
+        try:
+            future = _EXECUTOR.submit(gateway.complete, prompt, timeout_ms=timeout_ms)
+        except RuntimeError as exc:  # executor already shut down
+            raise GatewayError("gateway executor unavailable") from exc
+        try:
+            return future.result(timeout=timeout_ms / 1000.0)
+        except concurrent.futures.TimeoutError as exc:
+            future.cancel()
+            handed_off = True
+            future.add_done_callback(lambda _: _INFLIGHT.release())
+            raise GatewayTimeout("gateway exceeded " + str(timeout_ms) + " ms") from exc
+    finally:
+        if not handed_off:
+            _INFLIGHT.release()
 
 
 def _fallback(
