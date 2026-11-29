@@ -122,6 +122,9 @@ def tokenize(text: str) -> frozenset:
         else:
             for index in range(len(run) - 1):
                 tokens.add(run[index : index + 2])
+            # the whole run too, so a vocabulary term scores once whether it
+            # appears alone or as a substring of a longer question
+            tokens.add(run)
     return frozenset(tokens)
 
 
