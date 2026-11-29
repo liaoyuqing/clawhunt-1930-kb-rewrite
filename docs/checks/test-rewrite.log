@@ -5,7 +5,7 @@
 ........................................................................ [ 47%]
 ........................................................................ [ 94%]
 ........                                                                 [100%]
-152 passed in 4.43s
+152 passed in 4.68s
 
 --- stderr ---
 C:\Users\Administrator\.venvs\hf-bgm\Lib\site-packages\pytest_asyncio\plugin.py:306: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.

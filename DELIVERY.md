@@ -61,7 +61,7 @@
 
 | 项目 | 实测值 | 证据文件 |
 | --- | --- | --- |
-| 测试用例总数 | 264（152 + 96 + 16） | `pytest-exitcodes.txt` |
+| 测试用例总数 | 265（152 + 96 + 17） | `pytest-exitcodes.txt` |
 | 三组退出码 | 0 / 0 / 0 | `pytest-exitcodes.txt` |
 | Schema 校验 / 回退覆盖 | 30/30；三类回退均触发 | `ac-states.log` |
 | 召回率@10 不改写/仅补全/补全+同义 | 20/60 → 44/60 → 60/60（两实现同） | `recall-comparison.csv` |
@@ -80,7 +80,7 @@
 
 - 匿名访问：仓库页与 `DELIVERY.md`、`ac-states.log`、`recall-comparison.md` 均 200、Public。
 - 远端一致：远端 main 的 tree 哈希 = 本地 `HEAD^{tree}`；57 个 blob 逐一比对 0 差异。
-- 干净 clone：克隆到空目录跑 `pytest`，264 passed、退出码 0、`git status` 干净。
+- 干净 clone：克隆到空目录跑 `pytest`，265 passed、退出码 0、`git status` 干净。
 - 证据口径：`ac-states.log` 字段 `AC编号｜状态项｜期望值｜实测值｜证据文件`，数值由 `run_checks.py` 现算。
 - 改写只产检索查询：过滤由检索层按身份施加；检索只吃语料与查询词，标签仅事后判分。
 - L0 记录按「不直接展示、不得外发」只落本地 `runtime/`，仓库仅脱敏样例。
@@ -214,4 +214,4 @@ class RuleModelGateway:                     # 只替代「模型答案」，其�
 
 ### 6.6 用例构成
 
-264 = 152 + 96 + 16：test_rewrite 30×4 + 32（规则复现、生产路径、标签独立、无池守时、线程封顶、回退可观测）；test_ac3_scope 30×3 + 6；test_recall 16（阴性对照=基线、增益来源、分类别、中段臂、分母完整）。
+265 = 152 + 96 + 17：test_rewrite 30×4 + 32（规则复现、生产路径、无池守时、线程封顶、回退可观测）；test_ac3_scope 30×3 + 6；test_recall 17（阴对=基线、标签隔离、增益来源、分类别、中段臂、分母完整）。
