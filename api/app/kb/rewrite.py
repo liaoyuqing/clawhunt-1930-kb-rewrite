@@ -21,6 +21,7 @@ import concurrent.futures
 import json
 import os
 import re
+import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -204,21 +205,35 @@ def _elapsed_ms(start: float) -> int:
     return max(0, int((time.monotonic() - start) * 1000))
 
 
+# A worker thread cannot be killed from outside in Python, so the only sound
+# defence against a gateway that hangs is to bound how many such threads may
+# exist.  The pool fixes the thread count; the semaphore refuses new work while
+# every worker is busy, so a hung gateway costs at most MAX_INFLIGHT threads and
+# callers still get an immediate fallback instead of queueing behind it.
+MAX_INFLIGHT = 8
 _EXECUTOR = concurrent.futures.ThreadPoolExecutor(
-    max_workers=8, thread_name_prefix="kb-rewrite-gw"
+    max_workers=MAX_INFLIGHT, thread_name_prefix="kb-rewrite-gw"
 )
+_INFLIGHT = threading.BoundedSemaphore(MAX_INFLIGHT)
 
 
 def call_with_deadline(gateway: Any, prompt: str, timeout_ms: int) -> str:
     """Enforce the deadline locally, independent of the gateway's cooperation.
 
-    The gateway call runs on a worker thread and the caller waits at most
-    timeout_ms for it.  A gateway that ignores its own deadline therefore
-    cannot block the request path: the wait returns control immediately and the
-    caller falls back.  (A daemon-like worker is left to finish on its own; it
-    holds no request state because the result is discarded.)
+    The gateway call runs on a bounded worker pool and the caller waits at most
+    timeout_ms for it, so a gateway that ignores its own deadline cannot block
+    the request path.  When the pool is saturated the call is refused outright:
+    threads are capped, the worker slot is only released when the gateway
+    actually returns, and the caller falls back either way.
     """
-    future = _EXECUTOR.submit(gateway.complete, prompt, timeout_ms=timeout_ms)
+    if not _INFLIGHT.acquire(blocking=False):
+        raise GatewayTimeout("gateway call pool saturated")
+    try:
+        future = _EXECUTOR.submit(gateway.complete, prompt, timeout_ms=timeout_ms)
+    except RuntimeError as exc:  # executor already shut down
+        _INFLIGHT.release()
+        raise GatewayError("gateway executor unavailable") from exc
+    future.add_done_callback(lambda _: _INFLIGHT.release())
     try:
         return future.result(timeout=timeout_ms / 1000.0)
     except concurrent.futures.TimeoutError as exc:

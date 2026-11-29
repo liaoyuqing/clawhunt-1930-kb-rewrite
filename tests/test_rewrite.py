@@ -358,3 +358,30 @@ def test_comparison_rewrites_are_not_read_from_labels():
     assert produced['standalone_question']
     assert produced['keywords']
     assert produced['fallback_reason'] is None
+
+def test_saturated_pool_falls_back_instead_of_queueing():
+    # A gateway that hangs must not let unbounded work pile up: once every
+    # worker is busy, further calls are refused and fall back immediately.
+    from app.kb import rewrite as module
+
+    class HangingGateway:
+        def complete(self, prompt, *, timeout_ms):
+            time.sleep(0.6)
+            return json.dumps(
+                {'standalone_question': '工位怎么预约', 'keywords': ['工位']},
+                ensure_ascii=False,
+            )
+
+    saturated = module.MAX_INFLIGHT
+    held = [module._INFLIGHT.acquire(blocking=False) for _ in range(saturated)]
+    try:
+        started = time.monotonic()
+        result = _rewrite('工位怎么预约', [], HangingGateway(), timeout_ms=50)
+        elapsed_ms = (time.monotonic() - started) * 1000
+    finally:
+        for acquired in held:
+            if acquired:
+                module._INFLIGHT.release()
+    assert result.fallback_reason == 'timeout'
+    assert result.standalone_question == '工位怎么预约'
+    assert elapsed_ms < 200, elapsed_ms
