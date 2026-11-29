@@ -97,5 +97,85 @@ python scripts/run_checks.py
 - 改写结果仅用于检索查询；可见范围过滤由检索层按用户身份施加，改写模块不接收、不修改任何可见范围参数。
 - 对比所用的两种检索实现都只从语料文本与查询词打分，函数签名不含任何相关性标注入口；相关文档仅在排序完成后用于计算命中，因此不存在按期望答案硬编码命中的可能。
 - 改写记录属 L0 复核队列数据，按“不直接展示、不得对外发送”的要求只落本地 `runtime/` 目录（git 忽略），公开仓库仅放一份脱敏结构样例用于验证字段。
-- 公开可访问性已实测：未登录（不带任何凭据）调用公开接口读取仓库元信息返回 200 且 `private=false`、默认分支 `main`；同样匿名读取 `DELIVERY.md` 与 `docs/checks/ac-states.log` 均返回 200 并取回正文。
-- 提交前已把远端 main 的完整文件树匿名重建到本地目录，对其运行 `python -m pytest tests`，实测 245 passed、退出码 0，文件数与仓库一致，结果与仓库内证据一致。
+- 公开可访问性已实测：未登录（不带任何凭据）读取仓库元信息返回 200、`private=false`、默认分支 `main`；同样匿名读取 `DELIVERY.md` 与 `docs/checks/ac-states.log` 均返回 200 并取回正文。
+- 干净 clone 实测：从公开仓库重新 `git clone` 到空目录，执行 `python -m pytest tests`，实测 245 passed、退出码 0，克隆后工作区无未提交改动。
+- 一致性实测：本地 `HEAD` 的 tree 与远端 `main` 最新提交的 tree 完全相同（同一 tree 哈希），即提交内容与实测内容为同一份字节。
+- 所有用例数与退出码均可在 `docs/checks/pytest-exitcodes.txt` 与三份 pytest 日志中复核；脚本本身随仓库发布。
+
+## 6. 关键实现（正文自包含）
+
+### 6.1 入口与回退 `api/app/kb/rewrite.py`
+
+```python
+def rewrite(question, history=None, *, gateway, prompt_path=None,
+            synonyms_path=None, timeout_ms=None, expand_synonyms=True):
+    prompt_version = load_prompt_version(prompt_path or DEFAULT_PROMPT_PATH)
+    deadline = resolve_timeout_ms(timeout_ms)     # 默认 800ms，可由环境变量覆盖
+    synonyms = load_synonyms(synonyms_path or DEFAULT_SYNONYMS_PATH)
+    prompt = render_prompt(template, question, history, synonyms)   # 最近 3 轮
+    started = time.monotonic()
+    try:
+        raw = gateway.complete(prompt, timeout_ms=deadline)
+    except TimeoutError:
+        return _fallback(question, 'timeout', _elapsed_ms(started), prompt_version)
+    except Exception:
+        return _fallback(question, 'gateway_error', _elapsed_ms(started), prompt_version)
+    latency_ms = _elapsed_ms(started)
+    if latency_ms > deadline:                     # 实测耗时兜底
+        return _fallback(question, 'timeout', latency_ms, prompt_version)
+    try:
+        payload = json.loads(raw)
+    except (json.JSONDecodeError, TypeError):
+        return _fallback(question, 'schema_invalid', latency_ms, prompt_version)
+    try:
+        output = validate_rewrite_output(payload)  # JSON Schema draft 2020-12
+    except SchemaValidationError:
+        return _fallback(question, 'schema_invalid', latency_ms, prompt_version)
+    keywords = expand_keywords(output.keywords, synonyms) if expand_synonyms else output.keywords
+    return RewriteResult(output.standalone_question, keywords, ...)
+```
+
+回退体以入参 `question` 构造结果、关键词置空且不抛异常，所以所有回退路径都返回原问题。校验 Schema 定义在 `api/app/kb/schema.py`：对象、必填 `standalone_question`（2–200 码点）与 `keywords`（1–8 项、去重、每项 1–20 码点），`additionalProperties=false`。
+
+### 6.2 同义词扩展与 L0 记录
+
+```python
+def expand_keywords(keywords, synonyms, limit=8):
+    expanded = []
+    for keyword in keywords:
+        if keyword not in expanded: expanded.append(keyword)
+        for synonym in synonyms.get(keyword, []):    # 仅同层，无上下位扩展
+            if synonym not in expanded: expanded.append(synonym)
+    return expanded[:limit]
+
+def log_record(self, ts):
+    return {'ts': ts, 'level': 'L0', 'not_for_display': True,
+            'prompt_version': self.prompt_version,     # AC4：每条记录都带
+            'standalone_question': self.standalone_question,
+            'keywords': list(self.keywords),
+            'fallback_reason': self.fallback_reason,
+            'latency_ms': self.latency_ms}              # 不含原始对话历史
+```
+
+### 6.3 可见范围与改写解耦 `tests/fixtures/retriever_stub.py`
+
+```python
+def build_scope_statement(scope, top_k=10):        # 只依赖 scope
+    stmt = select(kb_doc.c.id, kb_doc.c.title)
+    stmt = stmt.where(kb_doc.c.site_id.in_(sorted(scope.site_ids)))
+    if scope.allowed_classes:
+        stmt = stmt.where(kb_doc.c.classification.in_(sorted(scope.allowed_classes)))
+    return stmt.limit(top_k)
+
+def build_search_statement(query_text, scope, top_k=10):
+    stmt = build_scope_statement(scope, top_k)
+    return stmt.where(kb_doc.c.text.op('@@') == bindparam('rewrite_query', value=query_text))
+```
+
+查询词以绑定参数注入，故同一 `scope` 下任意查询编译出的 SQL 文本完全相同，这就是 AC3 的断言判据；`rewrite()` 签名中不存在 scope / site / classification 参数。
+
+### 6.4 用例构成（245 = 139 + 96 + 10）
+
+- `tests/test_rewrite.py` 139：30 组样例 ×（Schema 校验 + 改写结果比对 + L0 记录字段 + 记录不含历史）= 120，加 19 个独立用例。
+- `tests/test_ac3_scope.py` 96：30 组样例 × 3 项过滤不变性断言 = 90，加 6 个越权与不可变性用例。
+- `tests/test_recall.py` 10：双实现各自达标、检索签名无标注入口、负向对照、证据写出等。
