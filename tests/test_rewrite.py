@@ -300,3 +300,32 @@ def test_latency_is_never_negative():
     assert result.latency_ms >= 0
     record = result.log_record('2026-11-29T00:00:00Z')
     assert record['latency_ms'] >= 0
+
+def test_rule_rewriter_reproduces_every_expected_rewrite():
+    # The recall comparison derives the rewritten arm from rules, so the rules
+    # themselves are checked against the recorded expectations: this is the
+    # oracle that keeps the derivation honest.
+    from fixtures.rule_rewriter import rewrite_offline
+
+    mismatches = []
+    for sample in _load_samples():
+        produced = rewrite_offline(sample['question'], sample['history'])
+        if produced['standalone_question'] != sample['expected']['standalone_question']:
+            mismatches.append(
+                (sample['id'], produced['standalone_question'],
+                 sample['expected']['standalone_question'])
+            )
+    assert mismatches == [], mismatches
+
+
+def test_comparison_never_reads_expected_labels():
+    # Stripping the expected block must not change the rewritten arm: if the
+    # comparison still passes, the query cannot have come from the labels.
+    from fixtures import recall_compare
+
+    sample = _load_samples()[0]
+    stripped = {key: value for key, value in sample.items() if key != 'expected'}
+    produced = recall_compare.derive_rewrite(stripped)
+    assert produced['standalone_question']
+    assert produced['keywords']
+    assert sample['expected']['standalone_question'] == produced['standalone_question']

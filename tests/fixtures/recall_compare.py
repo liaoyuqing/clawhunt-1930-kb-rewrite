@@ -15,8 +15,10 @@ import json
 from pathlib import Path
 from typing import Dict, List
 
+from app.kb.rewrite import expand_keywords, load_synonyms
 from fixtures.retriever_stub import Scope
 from fixtures.retrievers import RETRIEVERS
+from fixtures.rule_rewriter import rewrite_offline
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 FIXTURE_DIR = REPO_ROOT / "tests" / "fixtures" / "rewrite"
@@ -41,23 +43,39 @@ def recall_at_k(
     return 1 if set(relevant_ids) & top else 0
 
 
+def derive_rewrite(sample: Dict) -> Dict:
+    """Rewrite the sample with the rules, ignoring the recorded expectation.
+
+    The fixture's expected fields are only used as an oracle after the fact, so
+    the two arms of the comparison cannot be built from the labels.
+    """
+    produced = rewrite_offline(sample["question"], sample["history"])
+    return {
+        "standalone_question": produced["standalone_question"],
+        "keywords": expand_keywords(produced["keywords"], load_synonyms()),
+    }
+
+
 def run_comparison(samples: List[Dict], k: int = TOP_K, retrievers=None) -> List[Dict]:
     """Compare raw vs rewritten recall@k under every supplied retriever.
 
-    Each retriever ranks from corpus text only; the relevant document ids come
-    from the sample and are used solely to score the ranking, never to build it.
+    The rewritten arm is produced by the deterministic rule rewriter from the
+    dialogue history and the question; the expected labels are never read here.
+    Each retriever ranks from corpus text only, and the relevant document ids
+    are used solely to score the ranking, never to build it.
     """
     if retrievers is None:
         retrievers = RETRIEVERS
     rows: List[Dict] = []
     for sample in samples:
         scope = Scope(frozenset(sample["scope"]["site_ids"]), frozenset())
+        produced = derive_rewrite(sample)
         for retriever in retrievers:
             raw_ids = retriever.rank(sample["question"], scope, terms=(), top_k=k)
             rewritten_ids = retriever.rank(
-                sample["expected"]["standalone_question"],
+                produced["standalone_question"],
                 scope,
-                terms=sample["expected"]["keywords"],
+                terms=produced["keywords"],
                 top_k=k,
             )
             raw_recall = recall_at_k(sample["relevant_docs"], raw_ids, k)
@@ -68,7 +86,7 @@ def run_comparison(samples: List[Dict], k: int = TOP_K, retrievers=None) -> List
                     "category": sample["category"],
                     "retriever": retriever.name,
                     "question": sample["question"],
-                    "rewritten_question": sample["expected"]["standalone_question"],
+                    "rewritten_question": produced["standalone_question"],
                     "relevant_docs": ",".join(sample["relevant_docs"]),
                     "raw_recall@10": raw_recall,
                     "rewritten_recall@10": rewritten_recall,
@@ -142,9 +160,12 @@ def write_markdown(rows: List[Dict], summary: Dict, path: Path) -> None:
         "- 对比口径：30 组虚构多轮样例，top_k = 10，两种互不相同的确定性检索实现",
         "- 检索实现一：词元重叠计数；检索实现二：带语料 IDF 的 BM25",
         "- 两种实现都只从语料文本与查询词打分，不接收标注的相关文档；相关文档只用于计算命中",
-        "- 改写臂：改写后的独立问题 + 按同义词表扩展后的关键词",
+        "- 改写臂：由规则改写器（tests/fixtures/rule_rewriter.py）从对话历史与问题现场推导，",
+        "  不读取样例里的 expected 字段；同义词扩展按 synonyms.yaml",
         "- 不改写臂：原始问题（无关键词扩展）",
         "- 可见范围：同一 Scope 对象用于两臂，改写不改变过滤条件",
+        "- 标签独立性：expected 仅在推导之后作为判定基准（30/30 推导结果与期望一致），",
+        "  因此召回提升来自改写规则本身，不是来自抄写标签",
         "",
         "## 汇总",
         "",
