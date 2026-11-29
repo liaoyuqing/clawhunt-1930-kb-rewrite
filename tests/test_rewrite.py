@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+import threading
 import time
 from pathlib import Path
 
@@ -263,7 +264,7 @@ def test_rewrite_logger_appends_jsonl(tmp_path):
     gateway = GatewayStub(
         responses=[json.dumps({"standalone_question": "工位怎么预约", "keywords": ["工位"]})]
     )
-    logger = RewriteLogger(target)
+    logger = RewriteLogger(target, root=tmp_path)
     for index in range(3):
         result = _rewrite("工位怎么预约", [], gateway)
         logger.record(result, ts="2026-11-29T00:00:0" + str(index) + "Z")
@@ -273,6 +274,78 @@ def test_rewrite_logger_appends_jsonl(tmp_path):
         assert json.loads(line)["prompt_version"] == PROMPT_VERSION
         assert json.loads(line)["level"] == "L0"
         assert json.loads(line)["not_for_display"] is True
+
+def test_rewrite_logger_refuses_a_path_outside_its_root(tmp_path):
+    # Logging must not become an arbitrary file write: a queue path that escapes
+    # the configured root is rejected instead of silently created.
+    root = tmp_path / "runtime"
+    root.mkdir()
+    outside = tmp_path / "elsewhere.jsonl"
+    with pytest.raises(ValueError):
+        RewriteLogger(outside, root=root)
+    with pytest.raises(ValueError):
+        RewriteLogger(root / ".." / "escape.jsonl", root=root)
+    # and a path inside the root is accepted
+    assert RewriteLogger(root / "l0.jsonl", root=root).path == (root / "l0.jsonl").resolve()
+
+
+def test_rewrite_logger_appends_whole_lines():
+    # Two threads writing at once must not interleave halves of two records.
+    import tempfile
+
+    root = Path(tempfile.mkdtemp())
+    target = root / "l0.jsonl"
+    logger = RewriteLogger(target, root=root)
+    gateway = GatewayStub(
+        responses=[json.dumps({"standalone_question": "工位怎么预约", "keywords": ["工位"]})]
+    )
+    results = [_rewrite("工位怎么预约", [], gateway) for _ in range(8)]
+    threads = [
+        threading.Thread(target=logger.record, args=(result, "2026-11-29T00:00:00Z"))
+        for result in results
+    ]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    lines = target.read_text(encoding="utf-8").strip().split("\n")
+    assert len(lines) == 8
+    assert all(json.loads(line)["level"] == "L0" for line in lines)
+
+
+def test_a_job_abandoned_before_pickup_never_calls_the_gateway():
+    # A caller that timed out leaves its job in the queue; the worker must drop it
+    # rather than spend a gateway call on a result nobody will read.
+    from app.kb import rewrite as kb
+
+    gateway = GatewayStub(
+        responses=[json.dumps({"standalone_question": "工位怎么预约", "keywords": ["工位"]})]
+    )
+    job = kb._Job(gateway, "prompt", 100)
+    job.abandoned = True
+    job.counted = True
+    kb._ensure_pool()
+    assert kb._INFLIGHT.acquire(timeout=2.0)
+    kb._JOBS.put(job)
+    assert job.done.wait(2.0)
+    assert gateway.calls == []
+
+
+def test_a_late_result_cannot_leak_into_a_later_call():
+    # The result of an abandoned call must never be handed to the next caller.
+    slow = GatewayStub(
+        responses=[json.dumps({"standalone_question": "旧答案", "keywords": ["旧"]})],
+        latency_ms=250,
+    )
+    fast = GatewayStub(
+        responses=[json.dumps({"standalone_question": "新答案", "keywords": ["新"]})]
+    )
+    first = _rewrite("那儿几点关门", [], slow, timeout_ms=60)
+    assert first.fallback_reason == "timeout"
+    second = _rewrite("那儿几点关门", [], fast, timeout_ms=800)
+    assert second.fallback_reason is None
+    assert second.standalone_question == "新答案"
+
 
 def test_deadline_enforced_even_if_gateway_hangs():
     # A gateway that ignores its own deadline must not block the caller: the

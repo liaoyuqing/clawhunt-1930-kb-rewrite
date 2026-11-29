@@ -264,10 +264,17 @@ def _worker_loop() -> None:
         job = _JOBS.get()
         if job is None:  # shutdown sentinel
             return
-        try:
-            job.box.put_nowait(("value", job.gateway.complete(job.prompt, timeout_ms=job.timeout_ms)))
-        except BaseException as exc:  # re-raised on the caller thread
-            job.box.put_nowait(("error", exc))
+        with _LOCK:
+            # The caller already gave up while this job sat in the queue: running
+            # it would burn a gateway call nobody waits for, so drop it here.
+            skip = job.abandoned
+        if not skip:
+            try:
+                job.box.put_nowait(
+                    ("value", job.gateway.complete(job.prompt, timeout_ms=job.timeout_ms))
+                )
+            except BaseException as exc:  # re-raised on the caller thread
+                job.box.put_nowait(("error", exc))
         # The worker gives the permit back, not the caller, and only now: a hung
         # call keeps its worker counted as busy for as long as it is stuck.
         with _LOCK:
@@ -441,15 +448,33 @@ def rewrite(
     )
 
 
-class RewriteLogger:
-    """Append L0 review-queue records as JSONL.  Never stores the raw history."""
+# The review-queue path is configuration, not user input, but a path that
+# escapes the configured root would let a caller turn logging into an arbitrary
+# file write.  Every record is therefore confined to the root, resolved first so
+# ".." and symlinks cannot walk out of it.
+DEFAULT_LOG_ROOT = REPO_ROOT / "runtime"
+_LOG_LOCK = threading.Lock()
 
-    def __init__(self, path: Union[str, Path]) -> None:
-        self.path = Path(path)
+
+class RewriteLogger:
+    """Append L0 review-queue records as JSONL, confined to a configured root.
+
+    Never stores the raw history: only the rewritten query, the keywords and the
+    prompt version reach the queue, and the queue is the local review file.
+    """
+
+    def __init__(self, path: Union[str, Path], root: Union[str, Path, None] = None) -> None:
+        self.root = Path(root or os.environ.get("REWRITE_LOG_ROOT") or DEFAULT_LOG_ROOT).resolve()
+        resolved = Path(path).resolve()
+        if resolved != self.root and self.root not in resolved.parents:
+            raise ValueError("rewrite log path escapes its configured root")
+        self.path = resolved
 
     def record(self, result: RewriteResult, ts: str) -> Dict[str, Any]:
         payload = result.log_record(ts)
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        with self.path.open("a", encoding="utf-8") as handle:
-            handle.write(json.dumps(payload, ensure_ascii=False) + "\n")
+        line = json.dumps(payload, ensure_ascii=False) + "\n"
+        with _LOG_LOCK:  # one append per record, never an interleaved line
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            with self.path.open("a", encoding="utf-8") as handle:
+                handle.write(line)
         return payload

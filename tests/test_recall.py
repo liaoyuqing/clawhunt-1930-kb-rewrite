@@ -198,6 +198,26 @@ def test_intermediate_arm_is_reported_separately():
     for name, bucket in summary["per_retriever"].items():
         assert bucket["raw"] < bucket["standalone"] < bucket["rewritten"], name
 
+def test_misdirected_coreference_does_not_raise_recall():
+    # Adversarial control: resolving the pronoun to a wrong entity must not lift
+    # recall.  If it did, the AC2 gain would be an artefact of keyword injection
+    # rather than evidence that correct resolution helps retrieval.
+    from fixtures.recall_compare import run_misdirected_control
+
+    control = run_misdirected_control(load_samples(FIXTURE_DIR))
+    assert control["rows"] == 30 * 2  # 15 samples carry a pronoun; 2 arms each
+    assert control["pass"] is True
+    assert control["hits"] < control["rewritten_hits"]
+    assert control["misses"] >= control["rows"] // 4
+
+
+def test_misdirected_control_is_part_of_the_report():
+    summary = summarize(run_comparison(load_samples(FIXTURE_DIR)), samples=load_samples(FIXTURE_DIR))
+    control = summary["misdirected"]
+    assert control["pass"] is True
+    assert 0 < control["hits"] < summary["rewritten_hits"]
+
+
 def test_control_stays_at_the_raw_baseline():
     # The negative control must not be readable as a second success number: its
     # recall has to equal the untreated baseline, not the rewritten score.

@@ -256,6 +256,12 @@ def main() -> int:
             "half" + str(h["half"]) + " " + str(h["rewritten"]) + " vs " + str(h["raw"])
             for h in summary["per_half"]
         )
+        + "）；错实体对照（"
+        + str(summary["misdirected"]["hits"])
+        + "/"
+        + str(summary["misdirected"]["rows"])
+        + " 命中，显著低于改写臂 "
+        + str(summary["misdirected"]["rewritten_hits"])
         + "）｜"
         + "docs/checks/recall-comparison.csv,docs/checks/recall-comparison.md",
         "AC3｜可见范围过滤条件｜改写前后过滤条件完全相同｜"

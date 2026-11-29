@@ -21,6 +21,7 @@ from app.kb.rewrite import DEFAULT_TIMEOUT_MS, expand_keywords, load_synonyms, r
 from fixtures.retriever_stub import Scope
 from fixtures.retrievers import RETRIEVERS
 from fixtures.rule_answerer import RulePrompter, answer as rule_answer
+from fixtures.rule_answerer import _groups, subject_terms, topic_of
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 FIXTURE_DIR = REPO_ROOT / "tests" / "fixtures" / "rewrite"
@@ -113,6 +114,62 @@ def run_degenerate_control(samples: List[Dict], k: int = TOP_K) -> Dict:
         "raw_hits": raw_hits,
         "control_hits": control_hits,
         "pass": equal == total and raw_hits == control_hits,
+    }
+
+
+def run_misdirected_control(samples: List[Dict], k: int = TOP_K, retrievers=None) -> Dict:
+    """Adversarial control: resolve the pronoun to the WRONG entity.
+
+    If any entity swap raised recall@k, the comparison would be measuring the
+    keyword injection rather than the correctness of the reference resolution.
+    Here the resolved topic is replaced by a same-level term that does not occur
+    anywhere in the conversation, so the query is well-formed but points at the
+    wrong thing.  Its recall must stay below the rewritten arm on aggregate.
+    """
+    if retrievers is None:
+        retrievers = RETRIEVERS
+    synonyms = load_synonyms()
+    vocabulary = sorted({term for terms in synonyms.values() for term in terms})
+    rows = 0
+    hits = 0
+    rewritten_hits = 0
+    below = 0
+    for index, sample in enumerate(samples):
+        produced = derive_rewrite(sample)
+        history = sample["history"]
+        topic = topic_of(history, subject_terms())
+        if not topic:
+            continue
+        spoken = sample["question"] + " " + " ".join(turn["text"] for turn in history)
+        distractor = next(
+            (term for term in vocabulary[index % len(vocabulary):] + vocabulary
+             if term != topic and term not in spoken),
+            None,
+        )
+        if distractor is None:
+            continue
+        misdirected = produced["standalone_question"].replace(topic, distractor, 1)
+        terms = expand_keywords([distractor], synonyms)
+        scope = Scope(frozenset(sample["scope"]["site_ids"]), frozenset())
+        for retriever in retrievers:
+            ranked = retriever.rank(misdirected, scope, terms=terms, top_k=k)
+            hit = recall_at_k(sample["relevant_docs"], ranked, k)
+            rows += 1
+            hits += hit
+            rewritten_hits += recall_at_k(
+                sample["relevant_docs"],
+                retriever.rank(
+                    produced["standalone_question"], scope, terms=produced["expanded"], top_k=k
+                ),
+                k,
+            )
+            below += 1 if hit == 0 else 0
+    return {
+        "rows": rows,
+        "hits": hits,
+        "rewritten_hits": rewritten_hits,
+        "misses": below,
+        "pass": rows > 0 and hits < rewritten_hits,
     }
 
 
@@ -272,6 +329,7 @@ def summarize(rows: List[Dict], k: int = TOP_K, samples: List[Dict] | None = Non
             )
         summary["per_half"] = halves
         summary["control"] = run_degenerate_control(samples, k)
+        summary["misdirected"] = run_misdirected_control(samples, k)
         summary["gain"] = explain_gain(samples)
         summary["label_arm"] = run_label_arm(samples, k)
     return summary
@@ -399,6 +457,14 @@ def write_markdown(rows: List[Dict], summary: Dict, path: Path) -> None:
             + "对照臂召回 " + str(control["control_hits"]) + "/" + str(control["total"])
             + "（= 不改写基线 " + str(control["raw_hits"]) + "/" + str(control["total"]) + "），"
             + ("通过" if control["pass"] else "未通过")
+        )
+    misdirected = summary.get("misdirected") or {}
+    if misdirected:
+        lines.append(
+            "- 错实体对照（把先行语解析成另一无共现实体、查询仍通顺）：召回 "
+            + str(misdirected["hits"]) + "/" + str(misdirected["rows"])
+            + "，低于正确改写臂 " + str(misdirected["rewritten_hits"]) + "/" + str(misdirected["rows"])
+            + "；若改写只是注入关键词，该臂不会变差，" + ("通过" if misdirected["pass"] else "未通过")
         )
     label_arm = summary.get("label_arm") or {}
     if label_arm:
