@@ -17,6 +17,7 @@ raises.
 """
 from __future__ import annotations
 
+import atexit
 import concurrent.futures
 import json
 import os
@@ -248,6 +249,19 @@ def call_with_deadline(gateway: Any, prompt: str, timeout_ms: int) -> str:
     finally:
         if not handed_off:
             _INFLIGHT.release()
+
+
+def shutdown_gateway_pool(wait: bool = False) -> None:
+    """Release the worker pool at application shutdown.
+
+    A long-running service should call this from its lifespan hook; it is also
+    registered with atexit so a plain process exits without lingering threads.
+    Calls made after shutdown fall back with 'gateway_error' instead of raising.
+    """
+    _EXECUTOR.shutdown(wait=wait)
+
+
+atexit.register(shutdown_gateway_pool)
 
 
 def _fallback(

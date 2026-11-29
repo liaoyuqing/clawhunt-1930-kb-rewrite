@@ -431,3 +431,37 @@ def test_hung_call_hands_the_slot_to_the_callback():
     assert result.fallback_reason == 'timeout'
     # the worker is still running, so the slot is still taken by the callback
     assert module._INFLIGHT._value < module.MAX_INFLIGHT
+
+def test_pool_has_a_shutdown_hook():
+    # A module-level pool must have a lifecycle exit, otherwise a restart or a
+    # long-running service leaves worker threads behind.
+    from app.kb import rewrite as module
+
+    assert callable(module.shutdown_gateway_pool)
+    assert getattr(module._EXECUTOR, '_shutdown', False) is False
+
+
+def test_shutdown_pool_falls_back_instead_of_hanging():
+    # After a simulated shutdown, a call must fall back on its own deadline
+    # rather than block or raise out of rewrite().
+    import concurrent.futures
+
+    from app.kb import rewrite as module
+
+    class SlowGateway:
+        def complete(self, prompt, *, timeout_ms):
+            time.sleep(0.2)
+            return json.dumps({'standalone_question': '工位', 'keywords': ['工位']})
+
+    original = module._EXECUTOR
+    module._EXECUTOR = concurrent.futures.ThreadPoolExecutor(max_workers=1)
+    module._EXECUTOR.shutdown(wait=True)
+    try:
+        started = time.monotonic()
+        result = _rewrite('工位怎么预约', [], SlowGateway(), timeout_ms=200)
+        elapsed_ms = (time.monotonic() - started) * 1000
+    finally:
+        module._EXECUTOR = original
+    assert result.fallback_reason == 'gateway_error'
+    assert result.standalone_question == '工位怎么预约'
+    assert elapsed_ms < 1000

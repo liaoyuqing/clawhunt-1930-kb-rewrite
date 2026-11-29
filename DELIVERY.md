@@ -2,8 +2,8 @@
 
 ## 0. 订单与交付物
 
-- 订单：pid 1930【S3-KB-017】会员空间平台 · 问题改写（多轮指代补全与同义词扩展）；ml / medium；platform_only
-- 公开仓库：https://github.com/liaoyuqing/clawhunt-1930-kb-rewrite；main 分支 HEAD 与远端 tree 哈希一致、工作区干净
+- 订单：pid 1930【S3-KB-017】问题改写（多轮指代补全与同义词扩展）；ml/medium；platform_only
+- 公开仓库：https://github.com/liaoyuqing/clawhunt-1930-kb-rewrite；HEAD 与远端 tree 哈希一致
 
 交付物清单：
 
@@ -11,26 +11,26 @@
 2. 提示词模板 v1：`prompts/kb_rewrite/v1.md`（首行 `prompt_version: kb.rewrite.v1`）
 3. 30 组虚构多轮样例与期望结果：`tests/fixtures/rewrite/s01.json`…`s30.json`
 4. 测试：`tests/test_rewrite.py`、`test_ac3_scope.py`、`test_recall.py`
-5. 对比报告与机器可读证据（`docs/checks/`）：`recall-comparison.md`/`.csv`、`ac-states.log`、`pytest-exitcodes.txt`、三份 pytest 日志与脱敏 L0 样例
+5. 对比报告与证据（`docs/checks/`）：`recall-comparison.md`/`.csv`、`ac-states.log`、`pytest-exitcodes.txt`、三份日志与脱敏 L0 样例
 
 ## 1. 依赖与运行环境
 
 - 运行环境：Python 3.11.9、pytest 8.3.4（实测）。
-- 依赖（`requirements.txt`）：pydantic>=2.0、jsonschema>=4.0、PyYAML>=6.0、SQLAlchemy>=2.0、pytest>=8.0。
-- 运行：`pip install -r requirements.txt` 后 `python -m pytest tests -q`；`python scripts/run_checks.py` 跑三组 pytest 并重建 `docs/checks/` 全部证据。
+- 依赖（`requirements.txt`）：pydantic、jsonschema、PyYAML、SQLAlchemy、pytest（均 >=2.0/4.0/6.0/2.0/8.0）。
+- 运行：`pip install -r requirements.txt`；`python -m pytest tests -q`；`python scripts/run_checks.py` 重建 `docs/checks/` 全部证据。
 
-**模型网关（如实）**：本环境未连通 S5-GW，测试用桩 `gw_stub.py`。调用点固定为 `gateway.complete(prompt, timeout_ms=...)`；超时（默认 800 ms，`REWRITE_TIMEOUT_MS` 可覆盖）与回退均为生产形态，接真实网关只需注入同接口实现。
+**模型网关（如实）**：本环境未连通 S5-GW，测试用桩 `gw_stub.py`；调用点固定为 `gateway.complete(prompt, timeout_ms=...)`，超时（默认 800 ms，`REWRITE_TIMEOUT_MS` 可覆盖）与回退均为生产形态，接真实网关只注入同接口实现。
 
-**账号与权限**：无外部账号、无境外数据 SDK；样例与语料均虚构，不含真实个人、机构或主体信息。
+**账号与权限**：无外部账号、无境外数据 SDK；样例与语料均虚构。
 
 ## 2. 逐条复现
 
 ### AC1 输出全部通过 JSON Schema 校验，校验失败与超时都走回退
 
-- **入口 / 输入**：`schema.py`（draft 2020-12，`additionalProperties=false`）与 `rewrite.py`；30 组样例输出 + 4 类异常网关（非法 JSON、Schema 不合法、超时、网关异常）。
+- **入口 / 输入**：`schema.py`（draft 2020-12，`additionalProperties=false`）与 `rewrite.py`；30 组样例输出 + 4 类异常网关。
 - **操作**：仓库根 `python -m pytest tests/test_rewrite.py`。
 - **预期结果**：30/30 组过校验；校验失败 / 超时 / 网关异常分别回退 `schema_invalid`、`timeout`、`gateway_error`，回退返回原问题 + 空关键词且不抛异常。
-- **实测结果**：148 用例通过、退出码 0；30/30 过校验；三类回退均触发；挂起网关在 100 ms 截止下毫秒级回退，池满直接拒绝而非排队；另断言「槽位归调用方」——网关执行期间恒占一个槽位、返回时在 `finally` 归还。
+- **实测结果**：150 用例通过、退出码 0；30/30 过校验；三类回退均触发；挂起网关 100 ms 截止下毫秒级回退；池满直接拒绝；另有断言确认网关执行期间恒占一个槽位、返回时在 `finally` 归还。
 - **证据文件**：`test-rewrite.log`、`ac-states.log`、`pytest-exitcodes.txt`。
 
 ### AC2 30 组样例上使用改写后的检索召回率@10 不低于不改写
@@ -61,7 +61,7 @@
 
 | 项目 | 实测值 | 证据文件 |
 | --- | --- | --- |
-| 测试用例总数 | 258（148 + 96 + 14） | `pytest-exitcodes.txt` |
+| 测试用例总数 | 260（150 + 96 + 14） | `pytest-exitcodes.txt` |
 | 三组 pytest 退出码 | 0 / 0 / 0 | `pytest-exitcodes.txt` |
 | Schema 校验 / 回退覆盖 | 30/30；三类回退均触发 | `ac-states.log` |
 | 召回率@10 改写/不改写 | 60/60 vs 20/60（两实现均 30/30 vs 10/30） | `recall-comparison.csv` |
@@ -78,9 +78,9 @@
 
 ## 5. 复现校验说明
 
-- 匿名可访问性：不带凭据 GET 仓库页与 `DELIVERY.md`、`ac-states.log`、`recall-comparison.md` 网页视图均 200，标为 Public。
+- 匿名可访问性：匿名 GET 仓库页与 `DELIVERY.md`、`ac-states.log`、`recall-comparison.md` 均 200 且标 Public。
 - 远端一致性：`git/ref/heads/main` 的 tree 哈希与本地 `HEAD^{tree}` 相同；57 个 blob 逐一比对字节与哈希，0 差异。
-- 干净 clone：克隆到空目录跑 `python -m pytest tests`，258 passed、退出码 0，`git status` 干净。
+- 干净 clone：克隆到空目录跑 `python -m pytest tests`，260 passed、退出码 0，`git status` 干净。
 - 证据口径：`ac-states.log` 字段固定为 `AC编号｜状态项｜期望值｜实测值｜证据文件`，数值由 `run_checks.py` 现算。
 - 改写仅产检索查询：过滤由检索层按身份施加，`rewrite()` 无可见范围参数；改写臂经生产路径推导，检索只从语料与查询打分，标签仅用于事后判分。
 - L0 记录按「不直接展示、不得对外发送」只在本地 `runtime/` 生成，仓库仅放脱敏样例。
@@ -150,7 +150,7 @@ prompt_version: kb.rewrite.v1
 {question}
 ```
 
-同义词表 `synonyms.yaml` 为 19 组同层词（节选）：`工位/座位/席位/办公位`、`会议室/洽谈室/会客室/洽谈间`、`容量/容纳人数/可容纳`、`收费/费用/价格`；刻意不收上下位词。检索实现：`OverlapRetriever` 数词元交集，`BM25Retriever` 用语料 IDF 与长度归一；两者 `rank(query, scope, terms, top_k) -> List[str]`（元素为 doc id），只吃语料与查询词，无标注入口。`tokenize()` 取 ASCII 词、CJK 二元组与整段词，故词表项在长句里也能一次命中。语料 41 篇虚构文档（d01–d40 属 site-a/site-b，d41 属 site-c、contract，作越权对照）。
+同义词表 `synonyms.yaml` 为 19 组同层词（节选）：`工位/座位/席位/办公位`、`会议室/洽谈室/会客室/洽谈间`、`容量/容纳人数/可容纳`、`收费/费用/价格`；刻意不收上下位词。检索实现：`OverlapRetriever` 数词元交集，`BM25Retriever` 用 IDF 与长度归一，`rank(...) -> List[str]`（doc id），只吃语料与查询词。语料 41 篇虚构文档（d01–d40 属 site-a/site-b，d41 属 site-c/contract 作越权对照），全文在 `tests/fixtures/retriever_stub.py` 的 `CORPUS_ROWS`，每条为 (id, site, 密级, 标题, 正文)，可核对。
 
 ### 6.3 可见范围与改写解耦
 
@@ -171,11 +171,33 @@ def build_search_statement(query_text, scope, top_k=10):
 AC3 判据即「同一 `scope` 下不同查询编译出的 SQL 文本逐字相同」；`rewrite()` 无 scope / site / classification 参数。
 
 
+### 6.2 检索与对比的最小复现（AC2 可离线跑）
+
+语料 41 篇虚构文档（d01–d40 属 site-a/site-b，d41 属 site-c/contract 作越权对照），每条 `(id, site, 密级, 标题, 正文)` 由 `tests/fixtures/retriever_stub.py` 的 `CORPUS_ROWS` 给出，可逐条核对。检索两个实现签名与返回一致（元素为 doc id），只吃语料与查询词：
+
+```python
+def rank(self, query, scope, terms=(), top_k=10):
+    q = set(tokenize(query))
+    for term in terms:                     # 同义词扩展词
+        q |= set(tokenize(term))
+    scored = []
+    for doc in CORPUS:
+        if not scope.allows(doc):          # 可见范围只在检索层判定
+            continue
+        score = self._score(doc, q)        # overlap 数交集；bm25 用 IDF 与长度归一
+        if score > 0:
+            scored.append((-score, doc['id']))
+    scored.sort()
+    return [doc_id for _, doc_id in scored[:top_k]]
+```
+
+`tokenize()` 取 ASCII 词、CJK 二元组与整段词（词表项在长句里也能一次命中）。对比脚本 `tests/fixtures/recall_compare.py` 逐组调 `rewrite()` 推导查询（生产路径），对两个实现各跑 30 组，输出 CSV 与 Markdown；两者均为纯函数，无随机源、无网络。
+
 ### 6.5 规则改写器（可现场复现，不读期望值）
 
-`tests/fixtures/rule_rewriter.py` 用三条规则产生「模型答案」：代词（这个/那个/它/那儿/该…）换成最近一轮 **user** 话里的话题实体；费用或押金问题把 TRANSACTIONAL（挂失/预约/预订/借阅）动作并入实体后；关键词取词表命中项 + CJK 二元组切片，上限 6。`topic_entity()` 先扫 user 轮（否则助手回复里的地点词会抢走代词主语），`ACTION_GROUP_IDS`（booking/checkout/opening/closing/capacity/fee）被排除在可作代词主语的名词表之外。`_entities()` 用 `key=lambda t: (-len(t), t)` 排序，去掉集合遍历顺序。
+- 规则：代词（这个/那个/它/那儿/该…）换为最近一轮 user 话的话题实体；费用/押金问题把挂失/预约/预订/借阅并入实体；关键词取词表命中项 + CJK 二元切片（≤6）。`topic_entity()` 先扫 user 轮，`ACTION_GROUP_IDS`（booking…fee）不作代词主语，`_entities()` 以 `(-len(t), t)` 排序去随机性。
 
-三步规则只读对话历史、`synonyms.yaml` 与当前问题；`test_rule_rewriter_reproduces_every_expected_rewrite` 现场比对 30/30，故期望值不是被判分的答案库。`_entities()` 用 `key=lambda t: (-len(t), t)` 排序，去掉集合遍历顺序，`PYTHONHASHSEED=1/2/3` 下增益合计恒为 286。
+三步规则只读历史、`synonyms.yaml` 与当前问题；`test_rule_rewriter_reproduces_every_expected_rewrite` 现场比对 30/30，故期望值不是答案库。`PYTHONHASHSEED=1/2/3` 下增益合计恒为 286。
 ### 6.4 用例构成
 
-258 = 148 + 96 + 14：test_rewrite 30 组 × 4 项 + 28（规则复现、生产路径、标签独立性、槽位归属与线程饱和）；test_ac3_scope 30 × 3 + 6；test_recall 14（阴性对照、增益来源、分类别分母、未变记录仍在分母）。
+260 = 150 + 96 + 14：test_rewrite 30 组 × 4 项 + 30（规则复现、生产路径、标签独立性、槽位归属、线程饱和、线程池关闭钩子）；test_ac3_scope 30 × 3 + 6；test_recall 14（阴性对照、增益来源、分类别分母、未变记录仍在分母）。
