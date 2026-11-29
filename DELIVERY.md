@@ -12,7 +12,7 @@
 
 1. 改写模块：`api/app/kb/schema.py`、`api/app/kb/rewrite.py`、`api/app/kb/synonyms.yaml`
 2. 提示词模板 v1：`prompts/kb_rewrite/v1.md`（首行 `prompt_version: kb.rewrite.v1`）
-3. 30 组虚构多轮样例与期望结果：`tests/fixtures/rewrite/s01.json` – `s30.json`
+3. 30 组虚构多轮样例与期望结果：`tests/fixtures/rewrite/s01.json` 至 `tests/fixtures/rewrite/s30.json`
 4. 测试：`tests/test_rewrite.py`、`tests/test_ac3_scope.py`、`tests/test_recall.py`
 5. 对比报告：`docs/checks/recall-comparison.md`（附逐组明细 `docs/checks/recall-comparison.csv`）
 6. 机器可读证据：`docs/checks/ac-states.log`、`pytest-exitcodes.txt`、`test-rewrite.log`、`scope-invariance.log`、`test-recall.log`、`l0-records.jsonl`
