@@ -18,7 +18,9 @@ from fixtures.recall_compare import (
     write_csv,
     write_markdown,
 )
-from fixtures.retrievers import BM25Retriever, OverlapRetriever
+from fixtures.recall_compare import derive_rewrite
+from fixtures.retrievers import RETRIEVERS, BM25Retriever, OverlapRetriever
+from fixtures.retriever_stub import Scope
 
 CHECKS_DIR = REPO_ROOT / "docs" / "checks"
 CSV_PATH = CHECKS_DIR / "recall-comparison.csv"
@@ -216,3 +218,21 @@ def test_expectation_arm_is_independent_of_our_rules():
     label_arm = summary["label_arm"]
     assert label_arm["label_hits"] == summary["rewritten_hits"]
     assert label_arm["label_hits"] > label_arm["raw_hits"]
+
+def test_rewritten_arm_drops_the_original_wording():
+    # The rewritten arm must be ranked from the standalone question plus its
+    # keywords only.  Concatenating the old wording would let a lazy "append
+    # keywords" arm score as high as a real rewrite, which would hide whether
+    # the de-reference itself does anything.
+    samples = load_samples(FIXTURE_DIR)
+    rows = run_comparison(samples)
+    for row in rows:
+        produced = derive_rewrite(next(s for s in samples if s["id"] == row["sample_id"]))
+        scope = Scope(frozenset(["site-a"]), frozenset())
+        retriever = next(r for r in RETRIEVERS if r.name == row["retriever"])
+        strict_ids = retriever.rank(
+            produced["standalone_question"], scope, terms=produced["keywords"], top_k=10
+        )
+        assert row["rewritten_top10"] == ",".join(strict_ids), row["sample_id"]
+        # the appended variant is reported separately and may differ
+        assert "appended_hit" in row

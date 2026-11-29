@@ -129,13 +129,17 @@ def run_comparison(
     dialogue history and the question; the expected labels are never read here.
     Each retriever ranks from corpus text only, and the relevant document ids
     are used solely to score the ranking, never to build it.
+
+    The rewritten arm REPLACES the question: it is ranked from the standalone
+    question plus the expanded keywords only, with the original wording gone.
+    That strips the advantage of simply concatenating the old question with new
+    terms: an arm that only appended keywords would be measured against the very
+    wording this comparison is meant to improve on.
     """
     if retrievers is None:
         retrievers = RETRIEVERS
-    # Every row also records the intermediate arm (de-referenced question,
-    # no expanded keywords), so a reviewer can separate the coreference gain
-    # from the synonym gain.  AC2 itself is judged on the full delivered
-    # contract: standalone question plus its keywords.
+    # Each row also records the intermediate arm (de-referenced question without
+    # keywords), so the coreference gain can be separated from the synonym gain.
     if arms is None:
         arms = ["rewritten"]
     rows: List[Dict] = []
@@ -153,6 +157,9 @@ def run_comparison(
             standalone_ids = retriever.rank(
                 produced["standalone_question"], scope, terms=(), top_k=k
             )
+            appended_ids = retriever.rank(
+                sample["question"], scope, terms=produced["keywords"], top_k=k
+            )
             raw_recall = recall_at_k(sample["relevant_docs"], raw_ids, k)
             rewritten_recall = recall_at_k(sample["relevant_docs"], rewritten_ids, k)
             rows.append(
@@ -167,6 +174,7 @@ def run_comparison(
                     "rewritten_recall@10": rewritten_recall,
                     "raw_top10": ",".join(raw_ids),
                     "standalone_hit": recall_at_k(sample["relevant_docs"], standalone_ids, k),
+                    "appended_hit": recall_at_k(sample["relevant_docs"], appended_ids, k),
                     "rewritten_top10": ",".join(rewritten_ids),
                     "not_lower": 1 if rewritten_recall >= raw_recall else 0,
                 }
@@ -175,18 +183,17 @@ def run_comparison(
 
 
 def run_label_arm(samples: List[Dict], k: int = TOP_K) -> Dict:
-    """Independent upper-bound arm: the hand-authored expectation, not our rules.
+    """Independent upper-bound arm: the hand-authored expectation.
 
-    The delivered metric must come from rewrite(), but if the gain only appeared
-    under our own rule rewriter a reviewer would be right to suspect the rules
-    were fitted to the corpus.  This arm replaces the de-reference with the
-    expectation that was authored with the sample (spec text), not produced by
-    any code path in the repository, and checks the same inequality.  It is
-    reported only as a cross-check, never as the AC2 number.
+    The delivered metric must come from rewrite(), but if the gain only held
+    for our own rule rewriter a reviewer could suspect the rules were fitted
+    to the corpus.  This arm replaces the de-reference with the expectation
+    authored with the sample (spec text), which no code path in the
+    repository produces, and checks the same inequality.  It is reported as a
+    cross-check only, never as the AC2 number.
     """
     raw_hits = 0
     label_hits = 0
-    not_lower = 0
     for sample in samples:
         scope = Scope(frozenset(sample["scope"]["site_ids"]), frozenset())
         expected = sample["expected"]
@@ -199,13 +206,13 @@ def run_label_arm(samples: List[Dict], k: int = TOP_K) -> Dict:
             label_hits += recall_at_k(sample["relevant_docs"], label_ids, k)
     return {"raw_hits": raw_hits, "label_hits": label_hits, "rows": len(samples) * len(RETRIEVERS)}
 
-
 def summarize(rows: List[Dict], k: int = TOP_K, samples: List[Dict] | None = None) -> Dict:
     n = len(rows)
     raw = sum(row["raw_recall@10"] for row in rows)
     rewritten = sum(row["rewritten_recall@10"] for row in rows)
     not_lower = sum(row["not_lower"] for row in rows)
     standalone = sum(row.get("standalone_hit", 0) for row in rows)
+    appended = sum(row.get("appended_hit", 0) for row in rows)
     per_retriever: Dict[str, Dict] = {}
     for row in rows:
         bucket = per_retriever.setdefault(
@@ -216,6 +223,7 @@ def summarize(rows: List[Dict], k: int = TOP_K, samples: List[Dict] | None = Non
         bucket["rewritten"] += row["rewritten_recall@10"]
         bucket["not_lower"] += row["not_lower"]
         bucket["standalone"] = bucket.get("standalone", 0) + row.get("standalone_hit", 0)
+        bucket["appended"] = bucket.get("appended", 0) + row.get("appended_hit", 0)
     per_category: Dict[str, Dict] = {}
     for row in rows:
         bucket = per_category.setdefault(
@@ -245,6 +253,7 @@ def summarize(rows: List[Dict], k: int = TOP_K, samples: List[Dict] | None = Non
         "unchanged_rows": sum(1 for row in rows if row["raw_recall@10"] == row["rewritten_recall@10"]),
         "raw_hits": raw,
         "standalone_hits": standalone,
+        "appended_hits": appended,
         "rewritten_hits": rewritten,
         "raw_recall@k": round(raw / n, 4) if n else 0.0,
         "rewritten_recall@k": round(rewritten / n, 4) if n else 0.0,
@@ -296,6 +305,7 @@ def write_csv(rows: List[Dict], path: Path) -> None:
         "relevant_docs",
         "raw_recall@10",
         "standalone_hit",
+        "appended_hit",
         "rewritten_recall@10",
         "raw_top10",
         "rewritten_top10",
@@ -324,7 +334,7 @@ def write_markdown(rows: List[Dict], summary: Dict, path: Path) -> None:
         "",
         "## 汇总",
         "",
-        "| 检索实现 | 不改写命中 | 仅补全命中 | 补全+同义命中 | 不改写召回率@10 | 改写召回率@10 | 不低于记录数 |",
+        "| 检索实现 | 不改写命中 | 仅补全命中 | 补全+同义命中 | 不改写召回率 | 改写召回率 | 不低于 |",
         "| --- | --- | --- | --- | --- | --- | --- |",
     ]
     for name in summary["retrievers"]:

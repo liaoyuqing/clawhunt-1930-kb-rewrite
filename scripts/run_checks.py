@@ -47,8 +47,16 @@ def run_pytest(target: str, log_name: str) -> int:
         "-p",
         "no:cacheprovider",
     ]
+    # Pin the decoding: on a Windows console the default locale codec can fail
+    # on pytest's own output (both non-ASCII sampling output and 0x85 bytes),
+    # which would leave stdout as None.  The evidence must be locale-independent.
     done = subprocess.run(
-        command, cwd=str(REPO_ROOT), capture_output=True, text=True
+        command,
+        cwd=str(REPO_ROOT),
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
     )
     payload = (
         "命令: " + " ".join(command)

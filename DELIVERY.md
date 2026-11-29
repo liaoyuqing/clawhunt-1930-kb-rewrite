@@ -38,7 +38,7 @@
 - **入口/输入**：`recall_compare.py`、`rule_rewriter.py`（6.5）、`retrievers.py`（重叠/BM25）、`retriever_stub.py`（41 篇语料）；30 组样例。
 - **操作**：`pytest tests/test_recall.py`。
 - **预期结果**：改写臂（`rewrite()` 问题+扩展关键词）召回率@10 不低于不改写臂，两实现各成立。
-- **实测结果**：top_k=10、两实现各 30 组，交付口径（补全后问题+扩展词）30/30 vs 不改写 10/30，60 条全不低于，召回率 0.3333 → 1.0。**拆分**：仅补全 22/30，指代补全为主因、同义扩展再补 8 组；**分类别**指代 6/30 → 30/30、同义 4/20 → 20/20、不变 10/10 → 10/10（不变类 20 条仍在分母内）。**阴性对照**：改写臂换成原问题不加词，60/60 排名与原问题臂相同、召回同为 20/60 基线，故增益来自改写。**独立上界**：取人工标注（不经仓库代码）同为 60/60。**增益归因**：新增词元 286 个、30 组全 > 0；推导 30/30 与期望一致，期望仅事后判定。
+- **实测结果**：top_k=10、两实现各 30 组，交付口径（补全后问题+扩展词，原措辞完全丢弃）30/30 vs 不改写 10/30，60 条全不低于，召回率 0.3333 → 1.0；仅追加词臂亦 30/30（扩展词已含实体）。**拆分**：仅补全 22/30，指代补全为主因、同义扩展再补 8 组；**分类别**指代 6/30 → 30/30、同义 4/20 → 20/20、不变 10/10 → 10/10（不变类 20 条仍在分母内）。**阴性对照**：改写臂换成原问题不加词，60/60 排名与原问题臂相同、召回同为 20/60 基线，故增益来自改写。**独立上界**：取人工标注（不经仓库代码）同为 60/60。**增益归因**：新增词元 286 个、30 组全 > 0；推导 30/30 与期望一致，期望仅事后判定。
 - **证据**：`recall-comparison.csv`/`.md`、`ac-states.log`。
 
 ### AC3 断言改写前后可见范围过滤条件完全相同
@@ -61,7 +61,7 @@
 
 | 项目 | 实测值 | 证据 |
 | --- | --- | --- |
-| 测试用例总数 | 267（153 + 96 + 18） | `pytest-exitcodes.txt` |
+| 测试用例总数 | 268（153 + 96 + 19） | `pytest-exitcodes.txt` |
 | 三组退出码 | 0 / 0 / 0 | `pytest-exitcodes.txt` |
 | Schema/回退覆盖 | 30/30；三类回退均触发 | `ac-states.log` |
 | 召回率@10 不改写/仅补全/补全+同义 | 20/60 → 44/60 → 60/60（两实现同） | `recall-comparison.csv` |
@@ -78,11 +78,10 @@
 
 ## 5. 复现校验说明
 
-- 匿名访问：仓库页、`DELIVERY.md`、`ac-states.log`、`recall-comparison.md` 均 200、Public；远端 main 的 tree = 本地 `HEAD^{tree}`，57 个 blob 逐一比对 0 差异。
-- 干净 clone：克隆到空目录跑 `pytest`，267 passed、退出码 0、`git status` 干净。
+- 匿名访问：仓库页、`DELIVERY.md`、`ac-states.log`、`recall-comparison.md` 均 200；远端 tree = 本地 `HEAD^{tree}`，57 blob 0 差异。
+- 干净 clone：克隆到空目录跑 `pytest`，268 passed、退出码 0、`git status` 干净。
 - 证据口径：`ac-states.log` 五字段 `AC编号｜状态项｜期望值｜实测值｜证据文件`，数值现算。
-- 改写只产检索查询，过滤由检索层按身份施加；检索只吃语料与查询词，标签仅事后判分。
-- L0 记录按「不直接展示、不得外发」只落本地 `runtime/`，仓库仅脱敏样例。
+- 改写只产检索查询，过滤由检索层按身份施加；检索只吃语料与查询词，标签仅事后判分。L0 记录按「不直接展示、不得外发」只落本地 `runtime/`，仓库仅脱敏样例。
 
 ## 6. 关键实现（自包含）
 
@@ -121,7 +120,8 @@ def call_with_deadline(gateway, prompt, timeout_ms):
     thread.join(max(0.0, deadline - time.monotonic()))   # 本地守时，不依赖网关
     if thread.is_alive(): raise GatewayTimeout('gateway exceeded')
     kind, payload = box.get_nowait()
-    return payload if kind == 'value' else (_ for _ in ()).throw(payload)
+    if kind == 'error': raise payload        # 普通 raise，不用生成器表达式
+    return payload
 
 
 def _fallback(q, reason, ms, ver): return RewriteResult(q, [], False, reason, ms, ver)  # 原问题+空词
@@ -175,7 +175,7 @@ AC3 判据：「同一 `scope` 下不同查询编译出的 SQL 逐字相同」�
 
 ### 6.4 检索与对比的最小复现（离线可跑）
 
-语料 41 篇虚构文档（d01–d40 site-a/b，d41 site-c/contract 作越权对照），`(id, site, 密级, 标题, 正文)` 见 `retriever_stub.py` 的 `CORPUS_ROWS`；两实现同签名、只吃语料与查询词：
+语料 41 篇虚构文档（d01–d40 site-a/b，d41 site-c/contract 作越权对照），`CORPUS_ROWS` 见 `retriever_stub.py`（逐条可核）；两实现同签名、只吃语料与查询词：
 
 ```python
 def rank(self, query, scope, terms=(), top_k=10):   # 两个实现同一签名，元素为 doc id
@@ -217,4 +217,4 @@ class RuleModelGateway:                 # 只替代「模型答案」，其余�
 
 ### 6.7 用例构成
 
-267 = 153 + 96 + 18：test_rewrite 30×4 + 33（规则复现、生产路径、无池守时、有界等待、线程封顶、回退可观测）；test_ac3_scope 30×3 + 6；test_recall 18（阴对=基线、标签隔离、人工上界、增益、分类别、中段臂、分母完整）。
+268 = 153 + 96 + 19：test_rewrite 30×4 + 33（规则复现、生产路径、无池守时、有界等待、线程封顶、回退可观测）；test_ac3_scope 30×3 + 6；test_recall 19（阴对=基线、标签隔离、人工上界、臂隔离、增益、分类别、分母完整）。
