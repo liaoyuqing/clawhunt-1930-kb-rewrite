@@ -15,7 +15,8 @@ import json
 from pathlib import Path
 from typing import Dict, List
 
-from app.kb.rewrite import expand_keywords, load_synonyms
+from app.kb.rewrite import DEFAULT_TIMEOUT_MS, expand_keywords, load_synonyms, rewrite
+from fixtures.gw_stub import extract_current_question, extract_history
 from fixtures.retriever_stub import Scope
 from fixtures.retrievers import RETRIEVERS
 from fixtures.rule_rewriter import rewrite_offline
@@ -43,16 +44,44 @@ def recall_at_k(
     return 1 if set(relevant_ids) & top else 0
 
 
+class RuleModelGateway:
+    """Stand-in for S5-GW: answers the rewrite prompt with JSON text.
+
+    The real gateway would answer with the model's JSON.  Offline, the same
+    prompt is answered by the deterministic rules so the call path under test is
+    the production one: rewrite() renders the prompt, enforces the deadline,
+    validates the JSON against the schema and expands the keywords.  Only the
+    model's own answer is substituted, which is exactly what a stub gateway is.
+    """
+
+    def __init__(self) -> None:
+        self.calls: List[Dict] = []
+
+    def complete(self, prompt: str, *, timeout_ms: int) -> str:
+        question = extract_current_question(prompt) or ""
+        history = extract_history(prompt)
+        self.calls.append({"question": question, "timeout_ms": timeout_ms})
+        produced = rewrite_offline(question, history)
+        return json.dumps(produced, ensure_ascii=False)
+
+
 def derive_rewrite(sample: Dict) -> Dict:
-    """Rewrite the sample with the rules, ignoring the recorded expectation.
+    """Run the real rewrite() with the stub gateway; ignore the expectation.
 
     The fixture's expected fields are only used as an oracle after the fact, so
     the two arms of the comparison cannot be built from the labels.
     """
-    produced = rewrite_offline(sample["question"], sample["history"])
+    gateway = RuleModelGateway()
+    result = rewrite(
+        sample["question"],
+        sample["history"],
+        gateway=gateway,
+        timeout_ms=DEFAULT_TIMEOUT_MS,
+    )
     return {
-        "standalone_question": produced["standalone_question"],
-        "keywords": expand_keywords(produced["keywords"], load_synonyms()),
+        "standalone_question": result.standalone_question,
+        "keywords": list(result.keywords),
+        "fallback_reason": result.fallback_reason,
     }
 
 

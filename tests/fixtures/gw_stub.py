@@ -69,6 +69,24 @@ def extract_current_question(prompt: str) -> Optional[str]:
     return tail.split("\n")[0].strip()
 
 
+def extract_history(prompt: str) -> List[Dict]:
+    """Rebuild the dialogue turns from the rendered prompt (stub only)."""
+    marker = "## 最近 3 轮对话"
+    start = prompt.find(marker)
+    if start < 0:
+        return []
+    end = prompt.find("## 同义词表", start)
+    block = prompt[start + len(marker): end if end > 0 else len(prompt)]
+    turns: List[Dict] = []
+    for line in block.splitlines():
+        text = line.strip()
+        for role in ("user", "assistant"):
+            prefix = role + "："
+            if text.startswith(prefix):
+                turns.append({"role": role, "text": text[len(prefix):].strip()})
+    return turns
+
+
 class FixtureGateway:
     """Gateway stub that answers with the expected output of a sample.
 

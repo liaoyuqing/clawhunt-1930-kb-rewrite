@@ -329,3 +329,32 @@ def test_comparison_never_reads_expected_labels():
     assert produced['standalone_question']
     assert produced['keywords']
     assert sample['expected']['standalone_question'] == produced['standalone_question']
+
+def test_comparison_runs_through_rewrite_module_with_schema():
+    # AC2 exercises the production path: rewrite() itself renders the prompt,
+    # enforces the deadline and validates the gateway answer against the schema.
+    from fixtures import recall_compare
+
+    sample = _load_samples()[0]
+    gateway = recall_compare.RuleModelGateway()
+    result = rewrite(
+        sample['question'],
+        sample['history'],
+        gateway=gateway,
+        timeout_ms=DEFAULT_TIMEOUT_MS,
+    )
+    assert result.fallback_reason is None
+    assert gateway.calls, 'the module must have called the gateway'
+    assert gateway.calls[0]['timeout_ms'] == DEFAULT_TIMEOUT_MS
+    assert result.standalone_question == sample['expected']['standalone_question']
+
+
+def test_comparison_rewrites_are_not_read_from_labels():
+    # Blanking the expected block must still yield a rewritten query.
+    from fixtures import recall_compare
+
+    sample = {key: value for key, value in _load_samples()[0].items() if key != 'expected'}
+    produced = recall_compare.derive_rewrite(sample)
+    assert produced['standalone_question']
+    assert produced['keywords']
+    assert produced['fallback_reason'] is None
