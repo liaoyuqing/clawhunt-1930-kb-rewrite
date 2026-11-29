@@ -3,6 +3,9 @@
 Every request is sent without an Authorization header, exactly like a reviewer
 opening the repository with no account.  Results are written to
 docs/checks/anon-access.log so the evidence is plain text inside the repo.
+
+Besides main, the PR head is probed: the platform's delivery_check reads the
+pull request branch, so that head must carry the same final evidence tree.
 """
 from __future__ import annotations
 
@@ -23,6 +26,8 @@ FILES = [
     "prompts/kb_rewrite/v1.md",
     "api/app/kb/rewrite.py",
 ]
+# Paths the PR branch must contain for the platform check to see the final tree.
+PR_REQUIRED = ["api/app/kb/compare.py", "docs/checks/recall-comparison.md"]
 
 
 def probe(suffix: str) -> tuple[int, str]:
@@ -58,7 +63,20 @@ def main() -> int:
         lines.append("contents " + name + ": status=" + str(code)
                      + " served_as_file=" + str(served).lower())
         ok = ok and code == 200 and served
-    codes = [int(line.split("status=")[1].split(" ")[0]) for line in lines[1:]]
+    code, text = probe("/pulls/1")
+    pr = json.loads(text) if code == 200 and text.startswith("{") else {}
+    head = str((pr.get("head") or {}).get("sha", "None"))
+    lines.append("pulls/1: status=" + str(code) + " head.sha=" + head + " state=" + str(pr.get("state")))
+    ok = ok and code == 200 and head != "None"
+    if head != "None":
+        code2, text2 = probe("/git/trees/" + head + "?recursive=1")
+        tree = json.loads(text2) if code2 == 200 and text2.startswith("{") else {}
+        paths = [item["path"] for item in tree.get("tree", []) if item.get("type") == "blob"]
+        lines.append("pr head tree " + head + ": status=" + str(code2) + " blob_count=" + str(len(paths)))
+        for name in PR_REQUIRED:
+            lines.append("pr head contains " + name + ": " + str(name in paths).lower())
+            ok = ok and code2 == 200 and name in paths
+    codes = [int(line.split("status=")[1].split(" ")[0]) for line in lines[1:] if "status=" in line]
     if 403 in codes:
         # The anonymous GitHub API quota is per source address.  A 403 means the
         # probe could not run, not that the repository became private, so the

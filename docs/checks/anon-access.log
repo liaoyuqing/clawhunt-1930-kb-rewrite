@@ -5,4 +5,8 @@ contents docs/checks/ac-states.log: status=200 served_as_file=true
 contents docs/checks/recall-comparison.md: status=200 served_as_file=true
 contents prompts/kb_rewrite/v1.md: status=200 served_as_file=true
 contents api/app/kb/rewrite.py: status=200 served_as_file=true
+pulls/1: status=200 head.sha=328c1e16977249221bccf9b35ad9fe608698882b state=open
+pr head tree 328c1e16977249221bccf9b35ad9fe608698882b: status=200 blob_count=61
+pr head contains api/app/kb/compare.py: true
+pr head contains docs/checks/recall-comparison.md: true
 result: PASS
