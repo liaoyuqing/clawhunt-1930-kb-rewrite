@@ -3,9 +3,9 @@
 ## 0. 订单与交付物
 
 - 订单：pid 1930，标题【S3-KB-017】会员空间平台 · 问题改写：多轮指代补全与同义词扩展
-- 类别 / 难度：ml / medium；交付渠道 platform_only；返修额度 0/3；本单为首次交付
+- 类别 / 难度：ml / medium；渠道 platform_only；返修 0/3；首次交付
 - 交付仓库（public）：https://github.com/liaoyuqing/clawhunt-1930-kb-rewrite
-- 实现与证据提交：仓库 main 分支 HEAD；提交前已确认本地 HEAD 的 tree 与远端 main 最新提交的 tree 哈希一致、推送后工作区无未提交改动
+- 实现与证据提交：仓库 main 分支 HEAD；提交前已确认本地 HEAD 与远端 main 的 tree 哈希一致、工作区无未提交改动
 
 交付物清单：
 
@@ -20,7 +20,7 @@
 
 - 运行环境：Python 3.11（本机实测 3.11.9），pytest 8.3.4。
 - 依赖（`requirements.txt`）：pydantic>=2.0、jsonschema>=4.0、PyYAML>=6.0、SQLAlchemy>=2.0、pytest>=8.0。
-- 安装与运行：`pip install -r requirements.txt` 后执行 `python scripts/run_checks.py`；该脚本先跑三组 pytest，再生成 `docs/checks/` 下全部证据，数值不经手工填写。
+- 安装与运行：`pip install -r requirements.txt` 后执行 `python scripts/run_checks.py`，该脚本跑三组 pytest 并生成 `docs/checks/` 全部证据。
 
 **模型网关说明（如实）**：本交付环境未连通 S5-GW 网关，全部测试与对比用接口桩 `tests/fixtures/gw_stub.py`。调用点固定为 `gateway.complete(prompt, timeout_ms=...)`，超时（默认 800 ms，环境变量 `REWRITE_TIMEOUT_MS` 可覆盖）与回退策略均为生产形态；接真实网关只需注入同接口调用方，模块不改。
 
@@ -38,7 +38,7 @@
 
 ### AC2 30 组样例上使用改写后的检索召回率@10 不低于不改写
 
-- **入口 / 输入**：`tests/fixtures/recall_compare.py` 与两种互不相同的确定性检索实现 `tests/fixtures/retrievers.py`（词元重叠计数、带语料 IDF 的 BM25），语料为 `tests/fixtures/retriever_stub.py` 的 41 篇虚构文档；输入为 30 组样例（每组含原始问题、改写后问题、相关文档）。
+- **入口 / 输入**：`tests/fixtures/recall_compare.py` 与两种确定性检索实现 `tests/fixtures/retrievers.py`（词元重叠计数、带语料 IDF 的 BM25），语料为 `tests/fixtures/retriever_stub.py` 的 41 篇虚构文档；输入为 30 组样例（原问题、改写后问题、相关文档）。
 - **操作**：`python scripts/run_checks.py`（内含 `pytest tests/test_recall.py`）。
 - **预期结果**：改写臂（改写后问题 + 同义词扩展关键词）的召回率@10 不低于不改写臂（原始问题），且两种检索实现各自独立成立。
 - **实测结果**：top_k=10，两种实现各跑 30 组。词元重叠 改写 30/30、不改写 10/30；BM25 改写 30/30、不改写 10/30。合计 60 条记录全部满足「改写后不低于不改写」，召回率 0.3333 → 1.0。相关文档仅在排序后用于判分。
@@ -84,11 +84,12 @@
 
 ## 5. 复现校验说明
 
-- 匿名可访问性实测：不带任何凭据读取仓库元信息返回 200、`private=false`、默认分支 `main`；同样匿名读取 `DELIVERY.md` 与 `docs/checks/ac-states.log` 均返回 200 并取回正文。
-- 干净 clone 实测：从公开仓库克隆到空目录执行 `python -m pytest tests`，247 passed、退出码 0，克隆后工作区无未提交改动。
-- 证据口径：`docs/checks/ac-states.log` 字段固定为 `AC编号｜状态项｜期望值｜实测值｜证据文件`，与正文逐条一致；所有数值由 `scripts/run_checks.py` 现算，未手工填写。
-- 改写仅产检索查询：可见范围过滤由检索层按用户身份施加，`rewrite()` 不接收也不修改任何可见范围参数；对比所用的两种检索实现只从语料文本与查询词打分，函数签名不含任何相关性标注入口，相关文档仅在排序完成后用于判分，故不存在按期望答案硬编码命中的可能。
-- 改写记录属 L0 复核队列数据，按「不直接展示、不得对外发送」只落本地 `runtime/`（git 忽略），公开仓库仅放一份脱敏结构样例用于验证字段。
+- 匿名可访问性实测：不带凭据 GET 仓库页及 `DELIVERY.md`、`docs/checks/ac-states.log`、`docs/checks/recall-comparison.md` 网页视图均 200，标为 Public。
+- 远端一致性实测：`git/ref/heads/main` 指向的提交，其 tree 哈希与本地 `HEAD^{tree}` 完全相同；56 个 blob 逐一比对字节与哈希，全部一致、0 差异。
+- 干净 clone 实测：克隆本地仓库副本到空目录执行 `python -m pytest tests`，247 passed、退出码 0，克隆后工作区无未提交改动。
+- 证据口径：`docs/checks/ac-states.log` 字段固定为 `AC编号｜状态项｜期望值｜实测值｜证据文件`；所有数值由 `scripts/run_checks.py` 现算，未手工填写。
+- 改写仅产检索查询：可见范围过滤由检索层按用户身份施加，`rewrite()` 不接收也不修改可见范围参数；两种检索实现只从语料与查询词打分，签名不含相关性标注入口，相关文档仅在排序后用于判分。
+- 改写记录属 L0 复核队列数据，按「不直接展示、不得对外发送」只落本地 `runtime/`（git 忽略），仓库仅放脱敏结构样例验证字段。
 ## 6. 关键实现（正文自包含，可离线复现）
 
 ### 6.1 超时本地兜底 + Schema 回退 `api/app/kb/rewrite.py`
