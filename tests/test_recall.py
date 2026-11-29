@@ -141,3 +141,30 @@ def test_gain_comes_from_terms_the_raw_query_lacked():
     coref = [row for row in gain if row['category'] == 'coreference']
     assert len(coref) == 15
     assert all(row['rewritten_terms'] > row['raw_terms'] for row in coref)
+
+def test_unchanged_rows_stay_in_the_denominator():
+    # A sample whose rewrite changed nothing must still be counted: dropping it
+    # would inflate the rewritten ratio.  The no_change group is exactly that
+    # base case, and all 10 of its records are in the 60-row denominator.
+    rows = run_comparison(load_samples(FIXTURE_DIR))
+    summary = summarize(rows)
+    assert summary["rows"] == 60
+    # every row whose two arms scored the same is still inside the denominator
+    assert summary["unchanged_rows"] == sum(
+        1 for row in rows if row["raw_recall@10"] == row["rewritten_recall@10"]
+    )
+    no_change = [row for row in rows if row["category"] == "no_change"]
+    assert len(no_change) == 10
+    assert all(row["sample_id"] in {r["sample_id"] for r in rows} for row in no_change)
+    assert all(row["raw_recall@10"] == row["rewritten_recall@10"] for row in no_change)
+    for row in no_change:
+        assert row["sample_id"] in {r["sample_id"] for r in rows}
+
+
+def test_per_category_buckets_cover_every_row():
+    summary = summarize(run_comparison(load_samples(FIXTURE_DIR)))
+    buckets = summary["per_category"]
+    assert set(buckets) == {"coreference", "synonym", "no_change"}
+    assert sum(bucket["n"] for bucket in buckets.values()) == summary["rows"]
+    assert buckets["coreference"]["rewritten"] == buckets["coreference"]["n"]
+    assert buckets["synonym"]["rewritten"] == buckets["synonym"]["n"]

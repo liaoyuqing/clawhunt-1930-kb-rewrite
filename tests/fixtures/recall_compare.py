@@ -161,6 +161,20 @@ def summarize(rows: List[Dict], k: int = TOP_K, samples: List[Dict] | None = Non
         bucket["raw"] += row["raw_recall@10"]
         bucket["rewritten"] += row["rewritten_recall@10"]
         bucket["not_lower"] += row["not_lower"]
+    per_category: Dict[str, Dict] = {}
+    for row in rows:
+        bucket = per_category.setdefault(
+            row["category"], {"n": 0, "raw": 0, "rewritten": 0, "differs": 0}
+        )
+        bucket["n"] += 1
+        bucket["raw"] += row["raw_recall@10"]
+        bucket["rewritten"] += row["rewritten_recall@10"]
+        bucket["differs"] += int(row["raw_recall@10"] != row["rewritten_recall@10"])
+    for name, bucket in per_category.items():
+        bucket["raw_recall@k"] = round(bucket["raw"] / bucket["n"], 4) if bucket["n"] else 0.0
+        bucket["rewritten_recall@k"] = (
+            round(bucket["rewritten"] / bucket["n"], 4) if bucket["n"] else 0.0
+        )
     for name, bucket in per_retriever.items():
         bucket["raw_recall@k"] = round(bucket["raw"] / bucket["n"], 4) if bucket["n"] else 0.0
         bucket["rewritten_recall@k"] = (
@@ -172,6 +186,8 @@ def summarize(rows: List[Dict], k: int = TOP_K, samples: List[Dict] | None = Non
         "rows": n,
         "retrievers": sorted(per_retriever),
         "per_retriever": per_retriever,
+        "per_category": per_category,
+        "unchanged_rows": sum(1 for row in rows if row["raw_recall@10"] == row["rewritten_recall@10"]),
         "raw_hits": raw,
         "rewritten_hits": rewritten,
         "raw_recall@k": round(raw / n, 4) if n else 0.0,
@@ -269,6 +285,31 @@ def write_markdown(rows: List[Dict], summary: Dict, path: Path) -> None:
             + " | "
             + str(bucket["not_lower"]) + " / " + str(bucket["n"])
             + " |"
+        )
+    categories = summary.get("per_category") or {}
+    if categories:
+        lines.append("")
+        lines.append("### 分类别（每类含两种检索实现）")
+        lines.append("")
+        lines.append("| 类别 | 记录数 | 不改写命中 | 改写命中 | 不改写召回率@10 | 改写召回率@10 | 有差异的记录 |")
+        lines.append("| --- | --- | --- | --- | --- | --- | --- |")
+        for name in sorted(categories):
+            bucket = categories[name]
+            lines.append(
+                "| " + name
+                + " | " + str(bucket["n"])
+                + " | " + str(bucket["raw"])
+                + " | " + str(bucket["rewritten"])
+                + " | " + str(bucket["raw_recall@k"])
+                + " | " + str(bucket["rewritten_recall@k"])
+                + " | " + str(bucket["differs"]) + " / " + str(bucket["n"])
+                + " |"
+            )
+        lines.append("")
+        lines.append(
+            "- 改写未改变结果的记录（两臂判分相同，基础情形因此被抓进分母）："
+            + str(summary.get("unchanged_rows")) + " / " + str(summary["rows"])
+            + "；这些记录同样计入「不低于」判定，未被排除"
         )
     control = summary.get("control") or {}
     if control:
