@@ -1,5 +1,5 @@
 命令: C:\Users\Administrator\.venvs\hf-bgm\Scripts\python.exe -m pytest tests/test_recall.py -q --no-header -p no:cacheprovider
-工作目录: E:\AI接单\Clawhunt-2\delivery\work\1930\repo
+工作目录: <repo> (仓库根)
 说明: 汇总行的耗时已归一为 <elapsed>，用例数与退出码为实测原值
 退出码: 0
 --- stdout ---

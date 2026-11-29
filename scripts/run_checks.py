@@ -68,7 +68,7 @@ def run_pytest(target: str, log_name: str) -> int:
     stdout = _DURATION.sub("<elapsed>", done.stdout)
     payload = (
         "命令: " + " ".join(command)
-        + "\n工作目录: " + str(REPO_ROOT)
+        + "\n工作目录: <repo> (仓库根)"
         + "\n说明: 汇总行的耗时已归一为 <elapsed>，用例数与退出码为实测原值"
         + "\n退出码: " + str(done.returncode)
         + "\n--- stdout ---\n"

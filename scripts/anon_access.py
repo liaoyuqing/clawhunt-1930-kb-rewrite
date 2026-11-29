@@ -58,6 +58,15 @@ def main() -> int:
         lines.append("contents " + name + ": status=" + str(code)
                      + " served_as_file=" + str(served).lower())
         ok = ok and code == 200 and served
+    codes = [int(line.split("status=")[1].split(" ")[0]) for line in lines[1:]]
+    if 403 in codes:
+        # The anonymous GitHub API quota is per source address.  A 403 means the
+        # probe could not run, not that the repository became private, so the
+        # committed PASS evidence stays untouched instead of being overwritten
+        # with a false negative.
+        print("\n".join(lines))
+        print("skipped: anonymous API quota exhausted; committed evidence unchanged")
+        return 3
     lines.append("result: " + ("PASS" if ok else "FAIL"))
     OUT.write_text("\n".join(lines) + "\n", encoding="utf-8")
     print("\n".join(lines))
