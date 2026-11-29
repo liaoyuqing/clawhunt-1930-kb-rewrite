@@ -1,4 +1,4 @@
-"""Retrieval recall@10 comparison: raw question vs rewritten question.
+﻿"""Retrieval recall@10 comparison: raw question vs rewritten question.
 
 AC2 requires that, over the 30 fictional multi-turn samples, the retrieval
 recall@10 obtained with the rewritten query (+ expanded keywords) is not lower
@@ -322,9 +322,9 @@ def write_markdown(rows: List[Dict], summary: Dict, path: Path) -> None:
     lines = [
         "# 改写 vs 不改写 检索召回率@10 对比报告",
         "",
-        "- 对比口径：30 组虚构多轮样例，top_k = 10，两种互不相同的确定性检索实现",
-        "- 检索实现一：词元重叠计数；检索实现二：带语料 IDF 的 BM25",
-        "- 两种实现都只从语料文本与查询词打分，不接收标注的相关文档；相关文档只用于计算命中",
+        "- 对比口径：30 组虚构多轮样例，top_k = 10，三种互不相同的确定性检索实现",
+        "- 实现一：词元重叠计数；实现二：带语料 IDF 的 BM25；实现三：哈希桶向量余弦（软匹配，部分重叠即得分，对改写最不利）",
+        "- 各实现都只从语料文本与查询词打分，不接收标注的相关文档；相关文档只用于计算命中",
         "- 改写臂：由规则改写器（tests/fixtures/rule_rewriter.py）从对话历史与问题现场推导，",
         "  不读取样例里的 expected 字段；同义词扩展按 synonyms.yaml",
         "- 不改写臂：原始问题（无关键词扩展）",
@@ -359,7 +359,7 @@ def write_markdown(rows: List[Dict], summary: Dict, path: Path) -> None:
     categories = summary.get("per_category") or {}
     if categories:
         lines.append("")
-        lines.append("### 分类别（每类含两种检索实现）")
+        lines.append("### 分类别（每类含全部检索实现）")
         lines.append("")
         lines.append("| 类别 | 记录数 | 不改写命中 | 改写命中 | 不改写召回率@10 | 改写召回率@10 | 有差异的记录 |")
         lines.append("| --- | --- | --- | --- | --- | --- | --- |")

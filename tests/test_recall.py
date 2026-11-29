@@ -27,13 +27,13 @@ CSV_PATH = CHECKS_DIR / "recall-comparison.csv"
 MD_PATH = CHECKS_DIR / "recall-comparison.md"
 
 
-def test_comparison_covers_thirty_samples_and_both_retrievers():
+def test_comparison_covers_thirty_samples_and_every_retriever():
     rows = run_comparison(load_samples(FIXTURE_DIR))
-    assert len(rows) == 60
+    assert len(rows) == 30 * len(RETRIEVERS)
     assert {row["sample_id"] for row in rows} == {
         "s" + str(index).zfill(2) for index in range(1, 31)
     }
-    assert {row["retriever"] for row in rows} == {"overlap", "bm25"}
+    assert {row["retriever"] for row in rows} == {r.name for r in RETRIEVERS}
 
 
 def test_rewritten_recall_not_lower_than_raw():
@@ -41,7 +41,7 @@ def test_rewritten_recall_not_lower_than_raw():
     summary = summarize(rows)
     for row in rows:
         assert row["rewritten_recall@10"] >= row["raw_recall@10"], row
-    assert summary["not_lower_count"] == summary["rows"] == 60
+    assert summary["not_lower_count"] == summary["rows"] == 30 * len(RETRIEVERS)
     assert summary["rewritten_hits"] >= summary["raw_hits"]
     assert summary["pass"] is True
 
@@ -79,7 +79,7 @@ def test_weak_rewrite_does_not_improve_recall():
     # kept verbatim) must not be scored as if it improved anything.
     rows = run_comparison(load_samples(FIXTURE_DIR))
     coref = [row for row in rows if row["category"] == "coreference"]
-    assert len(coref) == 30  # 15 samples x 2 retrievers
+    assert len(coref) == 15 * len(RETRIEVERS)  # 15 coreference samples
     assert all(row["rewritten_recall@10"] == 1 for row in coref)
 
 
@@ -90,7 +90,7 @@ def test_comparison_evidence_files_written():
     write_csv(rows, CSV_PATH)
     write_markdown(rows, summary, MD_PATH)
     assert CSV_PATH.exists() and MD_PATH.exists()
-    assert CSV_PATH.read_text(encoding="utf-8").count("\n") == 61
+    assert CSV_PATH.read_text(encoding="utf-8").count("\n") == 30 * len(RETRIEVERS) + 1
     assert "达标" in MD_PATH.read_text(encoding="utf-8")
 
 
@@ -98,7 +98,7 @@ def test_summary_values_are_reproducible():
     rows = run_comparison(load_samples(FIXTURE_DIR))
     summary = summarize(rows)
     assert summary["n"] == 30
-    assert summary["rows"] == 60
+    assert summary["rows"] == 30 * len(RETRIEVERS)
     assert summary["k"] == 10
     assert summary["raw_hits"] == sum(row["raw_recall@10"] for row in rows)
     assert summary["rewritten_hits"] == sum(row["rewritten_recall@10"] for row in rows)
@@ -127,7 +127,7 @@ def test_degenerate_control_scores_identically():
     from fixtures.recall_compare import run_degenerate_control
 
     control = run_degenerate_control(load_samples(FIXTURE_DIR))
-    assert control['total'] == 60
+    assert control['total'] == 30 * len(RETRIEVERS)
     assert control['equal'] == control['total']
     assert control['pass'] is True
 
@@ -147,16 +147,16 @@ def test_gain_comes_from_terms_the_raw_query_lacked():
 def test_unchanged_rows_stay_in_the_denominator():
     # A sample whose rewrite changed nothing must still be counted: dropping it
     # would inflate the rewritten ratio.  The no_change group is exactly that
-    # base case, and all 10 of its records are in the 60-row denominator.
+    # base case, and all its records stay in the denominator.
     rows = run_comparison(load_samples(FIXTURE_DIR))
     summary = summarize(rows)
-    assert summary["rows"] == 60
+    assert summary["rows"] == 30 * len(RETRIEVERS)
     # every row whose two arms scored the same is still inside the denominator
     assert summary["unchanged_rows"] == sum(
         1 for row in rows if row["raw_recall@10"] == row["rewritten_recall@10"]
     )
     no_change = [row for row in rows if row["category"] == "no_change"]
-    assert len(no_change) == 10
+    assert len(no_change) == 5 * len(RETRIEVERS)
     assert all(row["sample_id"] in {r["sample_id"] for r in rows} for row in no_change)
     assert all(row["raw_recall@10"] == row["rewritten_recall@10"] for row in no_change)
     for row in no_change:

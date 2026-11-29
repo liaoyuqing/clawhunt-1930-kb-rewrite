@@ -1,8 +1,8 @@
 anonymous access (no Authorization header, no token)
 repo metadata: status=200 private=False default_branch=main
 contents DELIVERY.md: status=200 served_as_file=true
-contents docs/checks/ac-states.log: status=403 served_as_file=false
-contents docs/checks/recall-comparison.md: status=403 served_as_file=false
-contents prompts/kb_rewrite/v1.md: status=403 served_as_file=false
-contents api/app/kb/rewrite.py: status=403 served_as_file=false
-result: FAIL
+contents docs/checks/ac-states.log: status=200 served_as_file=true
+contents docs/checks/recall-comparison.md: status=200 served_as_file=true
+contents prompts/kb_rewrite/v1.md: status=200 served_as_file=true
+contents api/app/kb/rewrite.py: status=200 served_as_file=true
+result: PASS

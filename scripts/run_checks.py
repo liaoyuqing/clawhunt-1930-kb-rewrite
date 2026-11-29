@@ -211,6 +211,9 @@ def main() -> int:
     sample_record["standalone_question"] = "示例问题"
     sample_record["keywords"] = ["示例关键词"]
     sample_record["ts"] = "2026-01-01T00:00:00Z"
+    # Latency is real at runtime but varies per run; the sample only documents
+    # the field's shape, so a fixed value keeps the committed file reproducible.
+    sample_record["latency_ms"] = 0
     (CHECKS_DIR / "l0-record-sample.json").write_text(
         json.dumps(sample_record, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
     )
@@ -234,7 +237,7 @@ def main() -> int:
         + "timeout 回退触发 1 次，默认超时 "
         + "800 ms｜docs/checks/test-rewrite.log",
         "AC2｜召回率@10｜30 组样例上改写后召回率@10 不低于不改写｜"
-        + "两种检索实现各 30 组：改写后共 "
+        + str(len(summary["per_retriever"])) + " 种检索实现各 30 组：改写后共 "
         + str(summary["rewritten_hits"])
         + " 命中（"
         + str(summary["rows"])

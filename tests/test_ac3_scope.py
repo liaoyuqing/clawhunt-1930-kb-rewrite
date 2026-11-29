@@ -122,3 +122,42 @@ def test_rewrite_module_does_not_accept_scope():
     params = set(inspect.signature(rewrite_fn).parameters)
     assert "scope" not in params
     assert not any(name.startswith("site") for name in params)
+
+
+def test_rewritten_query_returns_subset_of_visible_set():
+    # 改写只改查询词：在任何查询（含改写后的关键词扩展）下，检索返回的候选都必须是
+    # 同一 scope 已授权集合的子集。SQL 过滤文本相同 + 候选子集，两条一起才说明
+    # 「可见范围」不是由改写决定的。
+    scope = Scope(frozenset({SITE_A}), frozenset())
+    allowed = {doc["id"] for doc in CORPUS if scope.allows(doc)}
+    for sample in SAMPLES:
+        rewritten = sample["expected"]["standalone_question"]
+        terms = sample["expected"]["keywords"]
+        assert set(search_ids(rewritten, scope, terms=terms, top_k=10)) <= allowed
+
+
+def test_keyword_expansion_cannot_reach_a_forbidden_document():
+    # 同义词扩展只替换查询词，不携带任何站点/密级信息；越权文档在扩展后的
+    # 查询下依然不可见，因此「扩展改变了可见范围」不成立。
+    scope = Scope(frozenset({SITE_A}), frozenset())
+    expanded = ["合同", "价格", "清单", "管理员", "会员企业"]
+    for sample in SAMPLES[:5]:
+        ids = search_ids(
+            sample["expected"]["standalone_question"], scope, terms=expanded, top_k=10
+        )
+        assert "d41" not in ids
+        assert set(ids) <= {doc["id"] for doc in CORPUS if scope.allows(doc)}
+
+
+def test_filter_clause_is_query_independent_for_every_sample():
+    # 逐组对照：两条语句的 WHERE 子句（scope 部分）完全一致，只有绑定参数不同。
+    for sample in SAMPLES:
+        scope = _scope(sample)
+        raw = build_search_statement(sample["question"], scope, top_k=10)
+        rewritten = build_search_statement(
+            sample["expected"]["standalone_question"], scope, top_k=10
+        )
+        assert str(raw) == str(rewritten)
+        assert raw.compile().params["rewrite_query"] != rewritten.compile().params[
+            "rewrite_query"
+        ] or sample["question"] == sample["expected"]["standalone_question"]

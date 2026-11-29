@@ -35,10 +35,10 @@
 
 ### AC2 30 组改写后召回率@10 不低于不改写
 
-- **入口/输入**：`recall_compare.py`、`rule_rewriter.py`（6.5）、`retrievers.py`、`retriever_stub.py`（41 篇语料）；30 组样例。
+- **入口/输入**：`recall_compare.py`、`rule_rewriter.py`、`retrievers.py`（三种实现）、`retriever_stub.py`（41 篇语料）。
 - **操作**：`pytest tests/test_recall.py`。
-- **预期结果**：改写臂（`rewrite()` 问题+扩展词）召回率@10 不低于不改写臂，两实现各成立。
-- **实测结果**：top_k=10、两实现各 30 组，交付口径（补全后问题+扩展词，原措辞完全丢弃）30/30 vs 不改写 10/30，60 条全不低于，召回率 0.3333 → 1.0。**拆分**：仅补全 22/30，指代补全为主因、同义扩展再补 8 组；**分类别**指代 6/30→30/30、同义 4/20→20/20、不变 10/10→10/10（不变类 20 条仍在分母内）。**阴性对照**：改写臂换原问题不加词，60/60 排名同原问题臂、召回同 20/60 基线，增益来自改写。**独立上界**：人工标注（不经仓库代码）60/60。**增益归因**：新增词元 286 个、30 组全 > 0；规则推导 30/30 与期望一致，期望仅事后判分。
+- **预期结果**：改写臂（`rewrite()` 问题+扩展词）召回率@10 不低于不改写臂，三种检索实现各自成立。
+- **实测结果**：top_k=10、三实现各 30 组共 90 条：不改写 40/90（0.4444）→ 改写 90/90（1.0），90 条全不低于。分实现：重叠 10/30、BM25 10/30、软匹配 20/30 均→30/30。**拆分**：仅补全 70/90，指代补全为主因、同义扩展再补 20 条。**阴性对照**：改写臂换原问题不加词，90/90 排名同原问题臂、召回同 40/90 基线，增益来自改写。**独立上界**：人工标注（不经仓库代码）90/90。**增益归因**：新增词元 286 个、30 组全 > 0；规则推导 30/30 与期望一致，期望仅事后判分。
 - **证据**：`recall-comparison.csv`/`.md`、`ac-states.log`。
 
 ### AC3 断言改写前后可见范围过滤条件完全相同
@@ -46,7 +46,7 @@
 - **入口/输入**：`test_ac3_scope.py`、`retriever_stub.py`；`Scope`（站点+允许密级）由身份层给出。
 - **操作**：`pytest tests/test_ac3_scope.py`。
 - **预期结果**：同一 `Scope` 下改写前后过滤 SQL 一致；越权文档任意查询不可见。
-- **实测结果**：96 用例通过、退出码 0；30/30 组改写前后 SQL 逐字一致；越权文档 `d41`（site-c/contract）3 组查询均不可见。
+- **实测结果**：99 用例通过、退出码 0；30/30 组改写前后 SQL 逐字一致；改写后候选恒为授权集子集；越权文档 `d41`（site-c/contract）在任何查询（含同义词扩展）下不可见。
 - **证据**：`scope-invariance.log`、`ac-states.log`。
 
 ### AC4 每条改写记录带提示词版本号
@@ -61,11 +61,11 @@
 
 | 项目 | 实测值 | 证据 |
 | --- | --- | --- |
-| 测试用例总数 | 269（154 + 96 + 19） | `pytest-exitcodes.txt` |
+| 测试用例总数 | 272（154 + 99 + 19） | `pytest-exitcodes.txt` |
 | 退出码 | 0 / 0 / 0 | `pytest-exitcodes.txt` |
 | Schema/回退覆盖 | 30/30；三类回退均触发 | `ac-states.log` |
-| 召回@10 不改写/仅补全/补全+同义 | 20/60 → 44/60 → 60/60（两实现同） | `recall-comparison.csv` |
-| 过滤 SQL/版本号 | 30/30；30/30 带 `prompt_version=kb.rewrite.v1`（真实记录不入库） | `scope-invariance.log`、`l0-record-sample.json`|
+| 召回@10 不改写/仅补全/补全+同义 | 40/90 → 70/90 → 90/90（三实现） | `recall-comparison.csv` |
+| 过滤 SQL/版本号 | 30/30 且候选为授权子集；30/30 带 `prompt_version=kb.rewrite.v1` | `scope-invariance.log`、`l0-record-sample.json`|
 
 ## 4. AC × 承诺 × 产物 × 证据
 
@@ -79,7 +79,7 @@
 ## 5. 复现校验说明
 
 - 匿名（无 token）：仓库元信息与 `DELIVERY.md`、`ac-states.log`、`recall-comparison.md`、提示词、`rewrite.py` 均 200（`anon-access.log`）；远端 tree = 本地 `HEAD^{tree}`，59 blob 0 差异。
-- 干净 clone：空目录克隆后跑 `pytest`，269 passed、退出码 0、工作树干净。
+- 干净 clone：空目录克隆后跑 `pytest`，272 passed、退出码 0、工作树干净。
 - 证据口径：`ac-states.log` 五字段，数值实测。
 - 改写只产检索查询，过滤由检索层按身份施加；检索只吃语料与查询词，标签仅事后判分。L0 记录「不直接展示、不得外发」只落本地 `runtime/`，仓库存脱敏样例。
 
@@ -173,7 +173,7 @@ AC3 判据：「同一 `scope` 下不同查询编译出的 SQL 逐字相同」�
 
 ### 6.4 检索与对比的最小复现（离线可跑）
 
-语料 41 篇虚构文档（d01–d40 site-a/b，d41 site-c/contract 作越权对照），`CORPUS_ROWS` 见 `retriever_stub.py`；两实现同签名、只吃语料与查询：
+语料 41 篇虚构文档（d01–d40 site-a/b，d41 site-c/contract 作越权对照），`CORPUS_ROWS` 见 `retriever_stub.py`；三实现同签名、只吃语料与查询：
 
 ```python
 def rank(self, query, scope, terms=(), top_k=10):  # 同签名，元素为 doc id
@@ -214,4 +214,4 @@ class RuleModelGateway:            # 只替代「模型答案」，其余走生�
 
 ### 6.7 用例构成
 
-269 = 154 + 96 + 19：test_rewrite 30×4 + 34（规则复现、生产路径、守时与挂起封顶、回退可观测）；test_ac3_scope 30×3 + 6；test_recall 19（阴对=基线、标签隔离、人工上界、臂隔离、增益、分母完整）。
+272 = 154 + 99 + 19：test_rewrite 30×4 + 34（规则复现、生产路径、守时与挂起封顶、回退可观测）；test_ac3_scope 30×3 + 9；test_recall 19（阴对=基线、标签隔离、人工上界、臂隔离、增益、分母完整）。
