@@ -213,94 +213,130 @@ def _elapsed_ms(start: float) -> int:
 
 
 # A gateway call must never block the request path, but an upstream that never
-# answers cannot be abandoned for free: the worker thread is stuck inside the
-# gateway and keeps that call's prompt alive.  Two bounds keep it contained:
+# answers cannot be abandoned for free: the worker inside the gateway keeps that
+# call's prompt alive.  The pool is therefore fixed:
 #
-#  * how many calls may be in flight at once (_INFLIGHT), so a burst cannot
-#    become unbounded threads;
-#  * how many deadline-missed workers may exist at all (_HUNG).  A worker that
-#    misses the deadline is remembered; the list is pruned by liveness, and once
-#    GRAVEYARD_LIMIT of them are still alive the upstream is treated as unhealthy:
-#    further calls are refused and therefore fall back instead of piling up.
-#
-# Slots are held by the worker itself and released only when the gateway really
-# returns, so the accounting can never disagree with the thread count.
-MAX_INFLIGHT = 8
+#  * WORKER_COUNT long-lived worker threads are started once and reused, so a
+#    call never creates a thread and a burst costs no thread churn;
+#  * _INFLIGHT holds one permit per worker.  The caller takes it, the worker
+#    gives it back only when the gateway really returns, so the number of busy
+#    workers is exactly the number of held permits.  When every permit is held
+#    by a call that already missed its deadline, new calls are refused and fall
+#    back instead of piling up behind an upstream that has stopped answering.
+WORKER_COUNT = 8
+MAX_INFLIGHT = WORKER_COUNT
 
-# Deadline-missed workers that may still be alive at the same time.
-GRAVEYARD_LIMIT = MAX_INFLIGHT
+# Busy workers still inside the gateway after their caller gave up.
+GRAVEYARD_LIMIT = WORKER_COUNT
 
-# Under load a caller may briefly wait for a free slot, but only within a small
+# Under load a caller may briefly wait for a free worker, but only within a small
 # fixed slice so the wait can never eat the whole deadline.
 SLOT_WAIT_MS = 50
-_INFLIGHT = threading.BoundedSemaphore(MAX_INFLIGHT)
-_HUNG: List[threading.Thread] = []
-_HUNG_LOCK = threading.Lock()
+
+_INFLIGHT = threading.BoundedSemaphore(WORKER_COUNT)
+_JOBS: "queue.Queue" = queue.Queue()
+_LOCK = threading.Lock()
+_STUCK = 0
+_POOL_STARTED = False
+
+
+class _Job:
+    """One gateway call handed to a pool worker."""
+
+    __slots__ = ("gateway", "prompt", "timeout_ms", "box", "done", "abandoned", "counted")
+
+    def __init__(self, gateway: Any, prompt: str, timeout_ms: int) -> None:
+        self.gateway = gateway
+        self.prompt = prompt
+        self.timeout_ms = timeout_ms
+        # The worker only ever writes this box and the caller only reads it once
+        # done is set, so no field can be observed half-written.
+        self.box: "queue.Queue" = queue.Queue(maxsize=1)
+        self.done = threading.Event()
+        self.abandoned = False
+        self.counted = False
+
+
+def _worker_loop() -> None:
+    """Long-lived worker: serve one job at a time until the pool is torn down."""
+    global _STUCK
+    while True:
+        job = _JOBS.get()
+        if job is None:  # shutdown sentinel
+            return
+        try:
+            job.box.put_nowait(("value", job.gateway.complete(job.prompt, timeout_ms=job.timeout_ms)))
+        except BaseException as exc:  # re-raised on the caller thread
+            job.box.put_nowait(("error", exc))
+        # The worker gives the permit back, not the caller, and only now: a hung
+        # call keeps its worker counted as busy for as long as it is stuck.
+        with _LOCK:
+            if job.counted and job.abandoned:
+                _STUCK = max(0, _STUCK - 1)
+        _INFLIGHT.release()
+        job.done.set()
+
+
+def _ensure_pool() -> None:
+    """Start the fixed pool exactly once for the process."""
+    global _POOL_STARTED
+    with _LOCK:
+        if _POOL_STARTED:
+            return
+        for _ in range(WORKER_COUNT):
+            threading.Thread(target=_worker_loop, name="kb-rewrite-gw", daemon=True).start()
+        _POOL_STARTED = True
 
 
 def prune_hung() -> int:
-    """Drop finished workers from the abandoned list; return how many remain."""
-    with _HUNG_LOCK:
-        _HUNG[:] = [worker for worker in _HUNG if worker.is_alive()]
-        return len(_HUNG)
+    """Busy workers whose caller already gave up (for metrics and tests)."""
+    with _LOCK:
+        return _STUCK
 
 
 def abandoned() -> int:
-    """Number of deadline-missed workers still waiting on the gateway."""
+    """Alias kept for callers that read the abandoned count."""
     return prune_hung()
 
 
 def call_with_deadline(gateway: Any, prompt: str, timeout_ms: int) -> str:
-    """Run the gateway call on a bounded worker thread and join it with a deadline.
+    """Run the gateway call on a pooled worker and wait with a deadline.
 
-    The gateway is given its own timeout_ms as a courtesy, but this local join
-    is what actually enforces the deadline: the call cannot block the request
-    path, whatever the gateway does.  A saturated pool waits at most SLOT_WAIT_MS
-    for a slot and then refuses, so load causes a bounded delay rather than
-    dropping every call the moment eight are in flight.  If too many earlier
-    calls are still stuck in the gateway, this call is refused immediately so
-    the caller falls back rather than adding another stuck thread.
+    The gateway is given its own timeout_ms as a courtesy, but this local wait is
+    what actually enforces the deadline: the call cannot block the request path,
+    whatever the gateway does.  A caller at most waits SLOT_WAIT_MS for a free
+    worker and then refuses, so load causes a bounded delay rather than dropping
+    every call the moment the pool is busy.  If every worker is stuck in the
+    gateway the call is refused immediately and falls back.
     """
-    if prune_hung() >= GRAVEYARD_LIMIT:
-        # Every abandoned worker is still inside the gateway.  Another one
-        # would only add to the same pile, so fail fast into the fallback path.
-        raise GatewayTimeout("gateway calls abandoned without returning")
+    global _STUCK
+    _ensure_pool()
+    if not _INFLIGHT.acquire(timeout=min(timeout_ms, SLOT_WAIT_MS) / 1000.0):
+        raise GatewayTimeout("gateway workers are all stuck in the gateway")
+    job = _Job(gateway, prompt, timeout_ms)
+    _JOBS.put(job)
     deadline = time.monotonic() + timeout_ms / 1000.0
-    wait_s = min(timeout_ms, SLOT_WAIT_MS) / 1000.0
-    if not _INFLIGHT.acquire(timeout=wait_s):
-        raise GatewayTimeout("gateway call pool saturated")
-    # A one-slot queue carries the outcome: the worker only ever writes it, and
-    # the caller only reads it after the join, so no field can be observed
-    # half-written the way a dict shared across threads can be.
-    box: "queue.Queue[tuple]" = queue.Queue(maxsize=1)
-
-    def worker() -> None:
-        try:
-            box.put_nowait(("value", gateway.complete(prompt, timeout_ms=timeout_ms)))
-        except BaseException as exc:  # re-raised on the caller thread
-            box.put_nowait(("error", exc))
-        finally:
-            # The slot lasts exactly as long as the worker thread: a hung call
-            # keeps holding it until the gateway really returns.
-            _INFLIGHT.release()
-
-    thread = threading.Thread(target=worker, name="kb-rewrite-gw", daemon=True)
-    thread.start()
-    thread.join(max(0.0, deadline - time.monotonic()))
-    if thread.is_alive():
-        # Remember the worker so it counts against the abandoned bound until it
-        # really ends; pruning above removes it once the gateway returns.
-        with _HUNG_LOCK:
-            _HUNG.append(thread)
+    finished = job.done.wait(max(0.0, deadline - time.monotonic()))
+    if not finished:
+        # Mark the call abandoned unless its result arrived in the same instant,
+        # so the worker either decrements the count or this call uses the result.
+        with _LOCK:
+            if job.done.is_set():
+                finished = True
+            else:
+                job.abandoned = True
+                job.counted = True
+                _STUCK += 1
+    if not finished:
         raise GatewayTimeout("gateway exceeded " + str(timeout_ms) + " ms")
-    kind, payload = box.get_nowait()
+    kind, payload = job.box.get_nowait()
     if kind == "error":
         raise payload
     return payload
 
 def in_flight() -> int:
-    """Number of gateway slots currently taken (for metrics and tests)."""
-    return MAX_INFLIGHT - _INFLIGHT._value
+    """Number of gateway workers currently busy (for metrics and tests)."""
+    return WORKER_COUNT - _INFLIGHT._value
 
 
 def fallback_counts() -> Dict[str, int]:

@@ -19,7 +19,12 @@ from fixtures.recall_compare import (
     write_markdown,
 )
 from fixtures.recall_compare import derive_rewrite
-from fixtures.retrievers import RETRIEVERS, BM25Retriever, OverlapRetriever
+from fixtures.retrievers import (
+    RETRIEVERS,
+    BM25Retriever,
+    CharNgramRetriever,
+    OverlapRetriever,
+)
 from fixtures.retriever_stub import Scope
 
 CHECKS_DIR = REPO_ROOT / "docs" / "checks"
@@ -48,8 +53,8 @@ def test_rewritten_recall_not_lower_than_raw():
 
 def test_each_retriever_passes_independently():
     summary = summarize(run_comparison(load_samples(FIXTURE_DIR)))
-    for name in ("overlap", "bm25"):
-        bucket = summary["per_retriever"][name]
+    assert set(summary["per_retriever"]) == {r.name for r in RETRIEVERS}
+    for name, bucket in summary["per_retriever"].items():
         assert bucket["n"] == 30
         assert bucket["rewritten"] >= bucket["raw"], name
         assert bucket["not_lower"] == 30, name
@@ -58,7 +63,7 @@ def test_each_retriever_passes_independently():
 def test_retrievers_never_receive_relevance_labels():
     # The ranking API takes (query, scope, terms, top_k) only; a relevance label
     # cannot be passed in, so the measured recall cannot be manufactured.
-    for retriever in (OverlapRetriever(), BM25Retriever()):
+    for retriever in RETRIEVERS:
         params = set(inspect.signature(retriever.rank).parameters)
         assert params == {"query", "scope", "terms", "top_k"}, retriever.name
         assert not any("relevant" in name for name in params)
@@ -70,8 +75,19 @@ def test_retrievers_are_not_expected_answer_banks():
     from fixtures.retriever_stub import Scope
 
     scope = Scope(frozenset({"site-a"}), frozenset())
+    # Strict scorers must return nothing for a query with no shared token; the
+    # soft scorers (hashed-bucket cosine) may return accidental neighbours, but
+    # their ranking must still depend on the query, never on a stored answer.
     for retriever in (OverlapRetriever(), BM25Retriever()):
         assert retriever.rank("zzz", scope, top_k=10) == [], retriever.name
+    samples = load_samples(FIXTURE_DIR)
+    for retriever in RETRIEVERS:
+        nonsense = retriever.rank("zzz", scope, top_k=10)
+        for sample in samples:
+            if "site-a" not in sample["scope"]["site_ids"]:
+                continue
+            ranked = retriever.rank(sample["question"], scope, top_k=10)
+            assert ranked != nonsense or not ranked, (retriever.name, sample["id"])
 
 
 def test_weak_rewrite_does_not_improve_recall():
@@ -231,8 +247,78 @@ def test_rewritten_arm_drops_the_original_wording():
         scope = Scope(frozenset(["site-a"]), frozenset())
         retriever = next(r for r in RETRIEVERS if r.name == row["retriever"])
         strict_ids = retriever.rank(
-            produced["standalone_question"], scope, terms=produced["keywords"], top_k=10
+            produced["standalone_question"], scope, terms=produced["expanded"], top_k=10
         )
         assert row["rewritten_top10"] == ",".join(strict_ids), row["sample_id"]
         # the appended variant is reported separately and may differ
         assert "appended_hit" in row
+
+def test_held_out_halves_each_pass_on_their_own():
+    # AC2 must hold on two disjoint halves of the samples, not just on the pooled
+    # average: a rewrite that helps one lucky query and hurts another cannot pass
+    # both halves, so this rules out "the total went up" as the only evidence.
+    from app.kb.compare import compare
+    from fixtures.recall_compare import derive_rewrite
+
+    samples = load_samples(FIXTURE_DIR)
+    report = compare(
+        samples,
+        retrievers=RETRIEVERS,
+        relevant_of=lambda s: s["relevant_docs"],
+        scope_of=lambda s: Scope(frozenset(s["scope"]["site_ids"]), frozenset()),
+        rewrite_of=derive_rewrite,
+        top_k=10,
+    )
+    assert len(report.per_half) == 2
+    for half in report.per_half:
+        assert half["n"] == 15 * len(RETRIEVERS)
+        assert half["passed"] is True, half
+        assert half["rewritten"] >= half["raw"]
+    assert report.passed is True
+    even = {s["id"] for s in samples[0::2]}
+    odd = {s["id"] for s in samples[1::2]}
+    assert not even & odd
+    assert len(even) + len(odd) == len(samples)
+
+
+def test_comparison_engine_is_a_delivered_module_with_injection_points():
+    # The comparison is part of the deliverable (api/app/kb/compare.py), not a
+    # test helper: the corpus, the scope, the relevance oracle and the rewrite arm
+    # are all injected, so the same code can be pointed at a real index.
+    import inspect
+
+    from app.kb import compare as engine
+
+    params = inspect.signature(engine.compare).parameters
+    for name in ("retrievers", "relevant_of", "scope_of", "rewrite_of", "top_k"):
+        assert name in params, name
+    assert params["rewrite_of"].kind is inspect.Parameter.KEYWORD_ONLY
+    assert engine.comparison_module_path().endswith("api/app/kb/compare.py")
+
+
+def test_chargram_arm_shares_no_tokenizer_with_the_other_arms():
+    # Three arms tokenize through retriever_stub.tokenize; the fourth one carries
+    # its own character-bigram vectors, so the AC2 result cannot be dismissed as
+    # the rewrite and the scorer agreeing on one tokenizer.
+    import inspect as _inspect
+
+    from fixtures import retriever_stub
+
+    import ast
+
+    def called_names(cls) -> set:
+        tree = ast.parse(_inspect.getsource(cls).strip())
+        names = set()
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Call):
+                func = node.func
+                if isinstance(func, ast.Name):
+                    names.add(func.id)
+                elif isinstance(func, ast.Attribute):
+                    names.add(func.attr)
+        return names
+
+    assert "tokenize" not in called_names(CharNgramRetriever)
+    assert "_grams" in _inspect.getsource(CharNgramRetriever)
+    assert "tokenize" in called_names(OverlapRetriever)
+    assert retriever_stub.tokenize("多功能厅") != []

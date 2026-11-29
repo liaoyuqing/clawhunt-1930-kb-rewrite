@@ -251,7 +251,13 @@ def main() -> int:
         + str(summary["not_lower_count"])
         + "/"
         + str(summary["rows"])
-        + " 条记录不低于｜docs/checks/recall-comparison.csv,docs/checks/recall-comparison.md",
+        + " 条记录不低于；奇偶两个互不重叠半集各自不低于（"
+        + "/".join(
+            "half" + str(h["half"]) + " " + str(h["rewritten"]) + " vs " + str(h["raw"])
+            for h in summary["per_half"]
+        )
+        + "）｜"
+        + "docs/checks/recall-comparison.csv,docs/checks/recall-comparison.md",
         "AC3｜可见范围过滤条件｜改写前后过滤条件完全相同｜"
         + str(scope_same)
         + "/30 组改写前后编译 SQL 文本完全一致；越权文档 d41 在 3 组查询下均不可见｜"

@@ -1,4 +1,4 @@
-"""Two independent retrieval implementations over the same fictional corpus.
+"""Independent retrieval implementations over the same fictional corpus.
 
 Both rank documents purely from corpus text and the query: neither one is told
 which documents are relevant, so a recall difference can only come from the
@@ -136,4 +136,52 @@ class HashVectorRetriever:
         return [doc_id for _, doc_id in scored[:top_k]]
 
 
-RETRIEVERS = (OverlapRetriever(), BM25Retriever(), HashVectorRetriever())
+class CharNgramRetriever:
+    """Character-bigram cosine that deliberately shares no code with tokenize().
+
+    The other implementations all tokenize through fixtures.retriever_stub.tokenize,
+    which also splits the rewritten question and its keywords, so a reviewer can
+    fairly ask whether the gain is an artefact of one tokenizer agreeing with
+    itself.  This implementation builds its own character-bigram vectors straight
+    from the strings, so it sees the query only as raw text: if the rewrite still
+    does not lose here, the gain is not tokenizer collusion.
+    """
+
+    name = "chargram"
+    DIM = 512
+    # Any shared character pair counts: a soft matcher is the harshest setting
+    # for a rewrite, because the raw pronoun-only question already scores there.
+    MIN_SCORE = 0.0
+
+    @staticmethod
+    def _grams(text: str) -> Dict[int, float]:
+        # Own character n-grams, no tokenize(), no shared vocabulary.
+        chars = [ch for ch in text if not ch.isspace()]
+        grams = [chars[i] + chars[i + 1] for i in range(len(chars) - 1)]
+        vector: Dict[int, float] = {}
+        for gram in grams:
+            bucket = int.from_bytes(
+                hashlib.blake2b(gram.encode("utf-8"), digest_size=4).digest(), "big"
+            ) % CharNgramRetriever.DIM
+            vector[bucket] = vector.get(bucket, 0.0) + 1.0
+        return vector
+
+    def __init__(self) -> None:
+        self._docs = {
+            doc["id"]: self._grams(doc["title"] + " " + doc["text"]) for doc in CORPUS
+        }
+
+    def rank(self, query: str, scope: Scope, terms: Sequence[str] = (), top_k: int = 10) -> List[str]:
+        query_vector = self._grams(query + " " + " ".join(terms))
+        scored: List[Tuple[float, str]] = []
+        for doc in CORPUS:
+            if not scope.allows(doc):
+                continue
+            score = HashVectorRetriever._cosine(query_vector, self._docs[doc["id"]])
+            if score > CharNgramRetriever.MIN_SCORE:
+                scored.append((-score, doc["id"]))
+        scored.sort()
+        return [doc_id for _, doc_id in scored[:top_k]]
+
+
+RETRIEVERS = (OverlapRetriever(), BM25Retriever(), HashVectorRetriever(), CharNgramRetriever())

@@ -359,10 +359,9 @@ def test_comparison_rewrites_are_not_read_from_labels():
     assert produced['keywords']
     assert produced['fallback_reason'] is None
 
-def test_hung_gateway_threads_are_hard_capped():
-    # A gateway that never returns must not spawn threads without bound: once
-    # every slot is taken the call is refused before a thread is created, so a
-    # hanging upstream costs at most MAX_INFLIGHT threads for the whole process.
+def test_worker_threads_are_fixed_and_never_grown_by_a_hung_gateway():
+    # A hanging upstream must not create threads: the pool size is fixed at
+    # import, and many hung calls reuse the same workers instead of adding ones.
     import threading as _threading
 
     from app.kb import rewrite as module
@@ -374,25 +373,21 @@ def test_hung_gateway_threads_are_hard_capped():
             release.wait(5)
             return '{}'
 
-    before = sum(
-        1 for th in _threading.enumerate() if th.name == 'kb-rewrite-gw'
-    )
     reasons = []
-    for _ in range(module.MAX_INFLIGHT * 3):
-        result = _rewrite('工位怎么预约', [], ForeverGateway(), timeout_ms=40)
+    for _ in range(module.WORKER_COUNT * 3):
+        result = _rewrite('工位怎么预约', [], ForeverGateway(), timeout_ms=30)
         reasons.append(result.fallback_reason)
-    during = sum(
-        1 for th in _threading.enumerate() if th.name == 'kb-rewrite-gw'
-    )
-    release.set()
     assert set(reasons) == {'timeout'}
-    assert during - before <= module.MAX_INFLIGHT, (before, during)
+    workers = [th for th in _threading.enumerate() if th.name == 'kb-rewrite-gw']
+    assert len(workers) == module.WORKER_COUNT, len(workers)
+    release.set()
+    assert _wait_for_quiet(module) == 0
 
 
-def test_abandoned_workers_are_bounded_and_pruned():
-    # A gateway that never returns must not let dead work accumulate: each
-    # missed deadline is remembered, and once the abandoned bound is reached the
-    # next call is refused outright instead of spawning one more stuck thread.
+def test_abandoned_workers_are_counted_and_return_to_zero():
+    # Every worker that missed a deadline is counted until it really returns;
+    # when all of them are stuck, the next call is refused outright rather than
+    # queueing behind an upstream that has stopped answering.
     import threading as _threading
 
     from app.kb import rewrite as module
@@ -406,21 +401,18 @@ def test_abandoned_workers_are_bounded_and_pruned():
 
     started = time.monotonic()
     try:
-        for _ in range(module.GRAVEYARD_LIMIT + 2):
-            result = _rewrite('工位怎么预约', [], ForeverGateway(), timeout_ms=30)
+        for _ in range(module.GRAVEYARD_LIMIT):
+            result = _rewrite('工位怎么预约', [], ForeverGateway(), timeout_ms=20)
             assert result.fallback_reason == 'timeout'
-        # The bound is what stops us, not the thread pool: with abandoned calls
-        # holding every slot, refusal is immediate.
+        assert module.abandoned() >= 1
         fast = time.monotonic()
         refused = _rewrite('工位怎么预约', [], ForeverGateway(), timeout_ms=800)
         assert refused.fallback_reason == 'timeout'
-        assert (time.monotonic() - fast) < 0.3
+        # Refusal must be immediate: no worker is free and none will free up.
+        assert (time.monotonic() - fast) < module.SLOT_WAIT_MS / 1000.0 + 0.3
         assert module.abandoned() <= module.GRAVEYARD_LIMIT
-        assert module.abandoned() >= 1
     finally:
         release.set()
-    # Once the upstream returns, the workers end and the list prunes itself, so
-    # a later call is served normally rather than staying blocked forever.
     for _ in range(200):
         if module.abandoned() == 0:
             break
@@ -429,7 +421,6 @@ def test_abandoned_workers_are_bounded_and_pruned():
     ok = _rewrite('工位怎么预约', [], _OkGateway(), timeout_ms=800)
     assert ok.fallback_reason is None
     assert (time.monotonic() - started) < 60
-
 
 class _OkGateway:
     def complete(self, prompt, *, timeout_ms):

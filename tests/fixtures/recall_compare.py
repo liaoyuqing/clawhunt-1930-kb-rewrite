@@ -15,6 +15,8 @@ import json
 from pathlib import Path
 from typing import Dict, List
 
+from app.kb.compare import compare as compare_arms
+from app.kb.compare import held_out_halves, recall_at_k
 from app.kb.rewrite import DEFAULT_TIMEOUT_MS, expand_keywords, load_synonyms, rewrite
 from fixtures.retriever_stub import Scope
 from fixtures.retrievers import RETRIEVERS
@@ -67,9 +69,14 @@ def derive_rewrite(sample: Dict) -> Dict:
         gateway=gateway,
         timeout_ms=DEFAULT_TIMEOUT_MS,
     )
+    # The query the retriever sees is the standalone question plus every keyword
+    # after synonym expansion; expand_keywords() is the same deployment config the
+    # retriever would receive, so both arms differ only in the question.
+    expanded = expand_keywords(result.keywords, load_synonyms())
     return {
         "standalone_question": result.standalone_question,
         "keywords": list(result.keywords),
+        "expanded": list(expanded),
         "fallback_reason": result.fallback_reason,
     }
 
@@ -114,58 +121,54 @@ def run_comparison(
 ) -> List[Dict]:
     """Compare raw vs rewritten recall@k under every supplied retriever.
 
-    The rewritten arm is produced by the deterministic rule rewriter from the
-    dialogue history and the question; the expected labels are never read here.
-    Each retriever ranks from corpus text only, and the relevant document ids
-    are used solely to score the ranking, never to build it.
+    The scoring itself lives in api/app/kb/compare.py (the delivered module); this
+    wrapper only supplies the fixture corpus, the fixture scopes and the rewrite
+    arm.  The rewritten arm comes from rewrite() through the rule answerer, so the
+    expected labels are never read here, and each retriever ranks from corpus text
+    only: relevant ids are used solely to score a ranking, never to build one.
 
     The rewritten arm REPLACES the question: it is ranked from the standalone
     question plus the expanded keywords only, with the original wording gone.
-    That strips the advantage of simply concatenating the old question with new
-    terms: an arm that only appended keywords would be measured against the very
-    wording this comparison is meant to improve on.
+    That strips the advantage of merely appending keywords to the old question.
     """
     if retrievers is None:
         retrievers = RETRIEVERS
-    # Each row also records the intermediate arm (de-referenced question without
-    # keywords), so the coreference gain can be separated from the synonym gain.
-    if arms is None:
-        arms = ["rewritten"]
     rows: List[Dict] = []
     for sample in samples:
         scope = Scope(frozenset(sample["scope"]["site_ids"]), frozenset())
         produced = derive_rewrite(sample)
-        for retriever in retrievers:
-            raw_ids = retriever.rank(sample["question"], scope, terms=(), top_k=k)
-            rewritten_ids = retriever.rank(
-                produced["standalone_question"],
-                scope,
-                terms=produced["keywords"],
-                top_k=k,
-            )
+        report = compare_arms(
+            [sample],
+            retrievers=retrievers,
+            relevant_of=lambda s: s["relevant_docs"],
+            scope_of=lambda s: Scope(frozenset(s["scope"]["site_ids"]), frozenset()),
+            rewrite_of=lambda s: produced,
+            top_k=k,
+        )
+        for row in report.rows:
+            retriever = next(r for r in retrievers if r.name == row.retriever)
+            # Intermediate arms, kept per row so the gain can be attributed.
             standalone_ids = retriever.rank(
                 produced["standalone_question"], scope, terms=(), top_k=k
             )
             appended_ids = retriever.rank(
-                sample["question"], scope, terms=produced["keywords"], top_k=k
+                sample["question"], scope, terms=produced["expanded"], top_k=k
             )
-            raw_recall = recall_at_k(sample["relevant_docs"], raw_ids, k)
-            rewritten_recall = recall_at_k(sample["relevant_docs"], rewritten_ids, k)
             rows.append(
                 {
-                    "sample_id": sample["id"],
-                    "category": sample["category"],
-                    "retriever": retriever.name,
-                    "question": sample["question"],
-                    "rewritten_question": produced["standalone_question"],
+                    "sample_id": row.sample_id,
+                    "category": row.category,
+                    "retriever": row.retriever,
+                    "question": row.question,
+                    "rewritten_question": row.standalone_question,
                     "relevant_docs": ",".join(sample["relevant_docs"]),
-                    "raw_recall@10": raw_recall,
-                    "rewritten_recall@10": rewritten_recall,
-                    "raw_top10": ",".join(raw_ids),
+                    "raw_recall@10": row.raw_hit,
+                    "rewritten_recall@10": row.rewritten_hit,
+                    "raw_top10": ",".join(row.raw_top),
                     "standalone_hit": recall_at_k(sample["relevant_docs"], standalone_ids, k),
                     "appended_hit": recall_at_k(sample["relevant_docs"], appended_ids, k),
-                    "rewritten_top10": ",".join(rewritten_ids),
-                    "not_lower": 1 if rewritten_recall >= raw_recall else 0,
+                    "rewritten_top10": ",".join(row.rewritten_top),
+                    "not_lower": 1 if row.rewritten_hit >= row.raw_hit else 0,
                 }
             )
     return rows
@@ -251,6 +254,23 @@ def summarize(rows: List[Dict], k: int = TOP_K, samples: List[Dict] | None = Non
         "pass": rewritten >= raw and not_lower == n,
     }
     if samples is not None:
+        # Held-out halves: the same comparison on two disjoint halves of the
+        # samples, so "the pooled total went up" cannot be the only evidence.
+        halves = []
+        for index, wanted in enumerate(({s["id"] for s in samples[0::2]}, {s["id"] for s in samples[1::2]})):
+            half_rows = [row for row in rows if row["sample_id"] in wanted]
+            halves.append(
+                {
+                    "half": index,
+                    "n": len(half_rows),
+                    "raw": sum(row["raw_recall@10"] for row in half_rows),
+                    "rewritten": sum(row["rewritten_recall@10"] for row in half_rows),
+                    "not_lower": sum(row["not_lower"] for row in half_rows),
+                    "passed": bool(half_rows)
+                    and all(row["rewritten_recall@10"] >= row["raw_recall@10"] for row in half_rows),
+                }
+            )
+        summary["per_half"] = halves
         summary["control"] = run_degenerate_control(samples, k)
         summary["gain"] = explain_gain(samples)
         summary["label_arm"] = run_label_arm(samples, k)
@@ -309,8 +329,9 @@ def write_markdown(rows: List[Dict], summary: Dict, path: Path) -> None:
     lines = [
         "# 改写 vs 不改写 检索召回率@10 对比报告",
         "",
-        "- 对比口径：30 组虚构多轮样例，top_k = 10，三种互不相同的确定性检索实现",
-        "- 实现一：词元重叠计数；实现二：带语料 IDF 的 BM25；实现三：哈希桶向量余弦（软匹配，部分重叠即得分，对改写最不利）",
+        "- 对比口径：30 组虚构多轮样例，top_k = 10，四种互不相同的确定性检索实现",
+        "- 实现一：词元重叠计数；实现二：带语料 IDF 的 BM25；实现三：哈希桶向量余弦（软匹配，部分重叠即得分）；实现四：字符二元余弦，不走 tokenize()",
+        "- 评分引擎在交付模块 api/app/kb/compare.py：语料、scope、相关性判据、改写臂全部注入",
         "- 各实现都只从语料文本与查询词打分，不接收标注的相关文档；相关文档只用于计算命中",
         "- 改写臂：由规则应答器（tests/fixtures/rule_answerer.py）从对话历史与问题现场推导，",
         "  不读取样例里的 expected 字段；同义词扩展按 synonyms.yaml",
