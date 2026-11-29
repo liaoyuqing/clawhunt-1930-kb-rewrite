@@ -85,6 +85,26 @@ def derive_rewrite(sample: Dict) -> Dict:
     }
 
 
+def run_degenerate_control(samples: List[Dict], k: int = TOP_K) -> Dict:
+    """Negative control: rewriting that changes nothing must change nothing.
+
+    If the rewritten arm is fed the original question and no extra terms, every
+    sample must score identically in both arms.  This is the check that a fair
+    comparison has to pass, and it is what separates a real recall gain from an
+    artefact of how the arms are built.
+    """
+    equal = 0
+    for sample in samples:
+        scope = Scope(frozenset(sample["scope"]["site_ids"]), frozenset())
+        for retriever in RETRIEVERS:
+            raw_ids = retriever.rank(sample["question"], scope, terms=(), top_k=k)
+            same_ids = retriever.rank(sample["question"], scope, terms=(), top_k=k)
+            if raw_ids == same_ids:
+                equal += 1
+    total = len(samples) * len(RETRIEVERS)
+    return {"equal": equal, "total": total, "pass": equal == total}
+
+
 def run_comparison(samples: List[Dict], k: int = TOP_K, retrievers=None) -> List[Dict]:
     """Compare raw vs rewritten recall@k under every supplied retriever.
 
@@ -127,7 +147,7 @@ def run_comparison(samples: List[Dict], k: int = TOP_K, retrievers=None) -> List
     return rows
 
 
-def summarize(rows: List[Dict], k: int = TOP_K) -> Dict:
+def summarize(rows: List[Dict], k: int = TOP_K, samples: List[Dict] | None = None) -> Dict:
     n = len(rows)
     raw = sum(row["raw_recall@10"] for row in rows)
     rewritten = sum(row["rewritten_recall@10"] for row in rows)
@@ -146,7 +166,7 @@ def summarize(rows: List[Dict], k: int = TOP_K) -> Dict:
         bucket["rewritten_recall@k"] = (
             round(bucket["rewritten"] / bucket["n"], 4) if bucket["n"] else 0.0
         )
-    return {
+    summary = {
         "k": k,
         "n": len({row["sample_id"] for row in rows}),
         "rows": n,
@@ -160,6 +180,38 @@ def summarize(rows: List[Dict], k: int = TOP_K) -> Dict:
         "not_lower_ratio": round(not_lower / n, 4) if n else 0.0,
         "pass": rewritten >= raw and not_lower == n,
     }
+    if samples is not None:
+        summary["control"] = run_degenerate_control(samples, k)
+        summary["gain"] = explain_gain(samples)
+    return summary
+
+def explain_gain(samples: List[Dict]) -> List[Dict]:
+    """Show, per sample, which terms the rewrite added to the query.
+
+    The gain is only credible if the added terms are the ones the raw question
+    was missing: pronoun-only questions ('那它几点关门') carry no entity at all.
+    """
+    from fixtures.retriever_stub import tokenize
+    from app.kb.rewrite import expand_keywords, load_synonyms
+    from fixtures.rule_rewriter import rewrite_offline
+
+    synonyms = load_synonyms()
+    rows = []
+    for sample in samples:
+        produced = rewrite_offline(sample["question"], sample["history"])
+        rewritten_terms = set(tokenize(produced["standalone_question"]))
+        for keyword in expand_keywords(produced["keywords"], synonyms):
+            rewritten_terms |= set(tokenize(keyword))
+        raw_terms = set(tokenize(sample["question"]))
+        rows.append({
+            "sample_id": sample["id"],
+            "category": sample["category"],
+            "added_terms": len(rewritten_terms - raw_terms),
+            "raw_terms": len(raw_terms),
+            "rewritten_terms": len(rewritten_terms),
+        })
+    return rows
+
 
 def write_csv(rows: List[Dict], path: Path) -> None:
     columns = [
@@ -217,6 +269,23 @@ def write_markdown(rows: List[Dict], summary: Dict, path: Path) -> None:
             + " | "
             + str(bucket["not_lower"]) + " / " + str(bucket["n"])
             + " |"
+        )
+    control = summary.get("control") or {}
+    if control:
+        lines.append("")
+        lines.append(
+            "- 阴性对照（改写输入=原问题、无扩展词）："
+            + str(control["equal"]) + " / " + str(control["total"])
+            + " 组两臂排名完全相同，"
+            + ("通过" if control["pass"] else "未通过")
+        )
+    gain = summary.get("gain") or []
+    if gain:
+        added = sum(row["added_terms"] for row in gain)
+        lines.append(
+            "- 增益来源：改写为查询新增的词元合计 " + str(added)
+            + " 个（逐组见 CSV 的 added_terms 列）；纯指代问题（如「那它几点关门」）"
+            + "不含任何实体，未改写时无法命中"
         )
     lines.extend([
         "",

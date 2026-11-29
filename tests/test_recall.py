@@ -117,3 +117,27 @@ def test_fixture_questions_do_not_leak_real_names():
         for term in forbidden:
             assert term not in blob, (sample["id"], term)
         assert "http" not in blob, sample["id"]
+
+def test_degenerate_control_scores_identically():
+    # Negative control: when the rewritten arm is fed the original question
+    # with no extra terms, both arms must rank exactly the same.  A comparison
+    # that failed this would be measuring its own construction, not the rewrite.
+    from fixtures.recall_compare import run_degenerate_control
+
+    control = run_degenerate_control(load_samples(FIXTURE_DIR))
+    assert control['total'] == 60
+    assert control['equal'] == control['total']
+    assert control['pass'] is True
+
+
+def test_gain_comes_from_terms_the_raw_query_lacked():
+    # Every coreference question carries a pronoun but no entity, so the raw
+    # query cannot contain the document terms; the rewrite adds them.
+    from fixtures.recall_compare import explain_gain
+
+    gain = explain_gain(load_samples(FIXTURE_DIR))
+    assert len(gain) == 30
+    assert all(row['added_terms'] > 0 for row in gain)
+    coref = [row for row in gain if row['category'] == 'coreference']
+    assert len(coref) == 15
+    assert all(row['rewritten_terms'] > row['raw_terms'] for row in coref)

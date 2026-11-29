@@ -143,7 +143,7 @@ def main() -> int:
 
     # ---- AC2: recall@10 comparison ---- #
     rows = run_comparison(samples)
-    summary = summarize(rows)
+    summary = summarize(rows, samples=samples)
     write_csv(rows, CHECKS_DIR / "recall-comparison.csv")
     write_markdown(rows, summary, CHECKS_DIR / "recall-comparison.md")
 
