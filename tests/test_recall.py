@@ -205,3 +205,14 @@ def test_rule_rewriter_cannot_receive_labels():
 
     derive_params = list(inspect.signature(derive_rewrite).parameters)
     assert derive_params == ["sample"], derive_params
+
+def test_expectation_arm_is_independent_of_our_rules():
+    # A cross-check arm built from the hand-authored expectation must reach the
+    # same ceiling as our own rules; if only our code cleared the bar, the rules
+    # could be fitted to the corpus.  The expectation arm never calls rewrite().
+    samples = load_samples(FIXTURE_DIR)
+    rows = run_comparison(samples)
+    summary = summarize(rows, samples=samples)
+    label_arm = summary["label_arm"]
+    assert label_arm["label_hits"] == summary["rewritten_hits"]
+    assert label_arm["label_hits"] > label_arm["raw_hits"]

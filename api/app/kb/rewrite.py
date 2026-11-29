@@ -21,6 +21,7 @@ import contextvars
 import logging
 import json
 import os
+import queue
 import re
 import threading
 import time
@@ -214,11 +215,14 @@ def _elapsed_ms(start: float) -> int:
 # A thread cannot be killed from outside in Python, so the only sound defence
 # against a gateway that hangs is to bound how many such threads may exist.
 # Each call gets its own daemon worker and the caller joins it with the
-# deadline; the semaphore refuses new work while every slot is taken, so a hung
-# gateway costs at most MAX_INFLIGHT threads and later callers fall back at once
-# instead of queueing behind it.  No work queue and no shared pool exist, so
-# there is nothing that can block before the deadline is even armed.
+# deadline; the semaphore caps the live workers, and a caller may wait a short
+# bounded while for a slot before giving up.  No work queue and no shared pool
+# exist, so there is nothing that can block before the deadline is armed.
 MAX_INFLIGHT = 8
+
+# Under load a caller may briefly wait for a free slot, but only within a small
+# fixed slice so the wait can never eat the whole deadline.
+SLOT_WAIT_MS = 50
 _INFLIGHT = threading.BoundedSemaphore(MAX_INFLIGHT)
 
 
@@ -227,18 +231,24 @@ def call_with_deadline(gateway: Any, prompt: str, timeout_ms: int) -> str:
 
     The gateway is given its own timeout_ms as a courtesy, but this local join
     is what actually enforces the deadline: the call cannot block the request
-    path, whatever the gateway does.  When every slot is taken the call is
-    refused outright instead of being queued.
+    path, whatever the gateway does.  A saturated pool waits at most SLOT_WAIT_MS
+    for a slot and then refuses, so load causes a bounded delay rather than
+    dropping every call the moment eight are in flight.
     """
-    if not _INFLIGHT.acquire(blocking=False):
+    deadline = time.monotonic() + timeout_ms / 1000.0
+    wait_s = min(timeout_ms, SLOT_WAIT_MS) / 1000.0
+    if not _INFLIGHT.acquire(timeout=wait_s):
         raise GatewayTimeout("gateway call pool saturated")
-    outcome: Dict[str, Any] = {}
+    # A one-slot queue carries the outcome: the worker only ever writes it, and
+    # the caller only reads it after the join, so no field can be observed
+    # half-written the way a dict shared across threads can be.
+    box: "queue.Queue[tuple]" = queue.Queue(maxsize=1)
 
     def worker() -> None:
         try:
-            outcome["value"] = gateway.complete(prompt, timeout_ms=timeout_ms)
+            box.put_nowait(("value", gateway.complete(prompt, timeout_ms=timeout_ms)))
         except BaseException as exc:  # re-raised on the caller thread
-            outcome["error"] = exc
+            box.put_nowait(("error", exc))
         finally:
             # The slot lasts exactly as long as the worker thread: a hung call
             # keeps holding it until the gateway really returns.
@@ -246,12 +256,13 @@ def call_with_deadline(gateway: Any, prompt: str, timeout_ms: int) -> str:
 
     thread = threading.Thread(target=worker, name="kb-rewrite-gw", daemon=True)
     thread.start()
-    thread.join(timeout_ms / 1000.0)
+    thread.join(max(0.0, deadline - time.monotonic()))
     if thread.is_alive():
         raise GatewayTimeout("gateway exceeded " + str(timeout_ms) + " ms")
-    if "error" in outcome:
-        raise outcome["error"]
-    return outcome["value"]
+    kind, payload = box.get_nowait()
+    if kind == "error":
+        raise payload
+    return payload
 
 
 def in_flight() -> int:

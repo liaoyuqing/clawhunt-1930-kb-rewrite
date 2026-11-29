@@ -174,6 +174,32 @@ def run_comparison(
     return rows
 
 
+def run_label_arm(samples: List[Dict], k: int = TOP_K) -> Dict:
+    """Independent upper-bound arm: the hand-authored expectation, not our rules.
+
+    The delivered metric must come from rewrite(), but if the gain only appeared
+    under our own rule rewriter a reviewer would be right to suspect the rules
+    were fitted to the corpus.  This arm replaces the de-reference with the
+    expectation that was authored with the sample (spec text), not produced by
+    any code path in the repository, and checks the same inequality.  It is
+    reported only as a cross-check, never as the AC2 number.
+    """
+    raw_hits = 0
+    label_hits = 0
+    not_lower = 0
+    for sample in samples:
+        scope = Scope(frozenset(sample["scope"]["site_ids"]), frozenset())
+        expected = sample["expected"]
+        for retriever in RETRIEVERS:
+            raw_ids = retriever.rank(sample["question"], scope, terms=(), top_k=k)
+            label_ids = retriever.rank(
+                expected["standalone_question"], scope, terms=expected["keywords"], top_k=k
+            )
+            raw_hits += recall_at_k(sample["relevant_docs"], raw_ids, k)
+            label_hits += recall_at_k(sample["relevant_docs"], label_ids, k)
+    return {"raw_hits": raw_hits, "label_hits": label_hits, "rows": len(samples) * len(RETRIEVERS)}
+
+
 def summarize(rows: List[Dict], k: int = TOP_K, samples: List[Dict] | None = None) -> Dict:
     n = len(rows)
     raw = sum(row["raw_recall@10"] for row in rows)
@@ -229,6 +255,7 @@ def summarize(rows: List[Dict], k: int = TOP_K, samples: List[Dict] | None = Non
     if samples is not None:
         summary["control"] = run_degenerate_control(samples, k)
         summary["gain"] = explain_gain(samples)
+        summary["label_arm"] = run_label_arm(samples, k)
     return summary
 
 def explain_gain(samples: List[Dict]) -> List[Dict]:
@@ -354,6 +381,14 @@ def write_markdown(rows: List[Dict], summary: Dict, path: Path) -> None:
             + "对照臂召回 " + str(control["control_hits"]) + "/" + str(control["total"])
             + "（= 不改写基线 " + str(control["raw_hits"]) + "/" + str(control["total"]) + "），"
             + ("通过" if control["pass"] else "未通过")
+        )
+    label_arm = summary.get("label_arm") or {}
+    if label_arm:
+        lines.append(
+            "- 独立上界对照（改写取人工标注、不经本仓库任何代码）：召回 "
+            + str(label_arm["label_hits"]) + "/" + str(label_arm["rows"])
+            + "，不改写 " + str(label_arm["raw_hits"]) + "/" + str(label_arm["rows"])
+            + "；仅作交叉核对，AC2 数字仍取 rewrite() 路径"
         )
     gain = summary.get("gain") or []
     if gain:

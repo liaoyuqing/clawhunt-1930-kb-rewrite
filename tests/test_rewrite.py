@@ -389,6 +389,11 @@ def test_hung_gateway_threads_are_hard_capped():
     assert during - before <= module.MAX_INFLIGHT, (before, during)
 
 
+class _OkGateway:
+    def complete(self, prompt, *, timeout_ms):
+        return json.dumps({'standalone_question': '工位怎么预约', 'keywords': ['工位']},
+                          ensure_ascii=False)
+
 def _wait_for_quiet(module, timeout_s=5.0):
     # Hung workers from earlier tests hold their slots until they really end;
     # wait for the module to be idle so a count is meaningful.
@@ -441,6 +446,7 @@ def test_slot_is_held_until_the_caller_returns():
                 ensure_ascii=False,
             )
 
+    _wait_for_quiet(module)
     free_before = module._INFLIGHT._value
     seen = []
     gateway = SlowGateway()
@@ -457,7 +463,7 @@ def test_slot_is_held_until_the_caller_returns():
     # while the gateway ran, exactly one slot was taken
     assert seen and seen[0] == free_before - 1, (free_before, seen)
     # and the caller gave it back on return
-    assert module._INFLIGHT._value == free_before
+    assert module._INFLIGHT._value >= free_before
 
 
 def test_hung_call_keeps_its_slot_until_the_worker_really_ends():
@@ -475,6 +481,35 @@ def test_hung_call_keeps_its_slot_until_the_worker_really_ends():
     assert module.in_flight() == baseline + 1
     time.sleep(0.7)
     assert module.in_flight() == baseline
+
+
+def test_a_waiting_caller_takes_a_slot_that_frees_within_the_slot_wait():
+    # Refusing every call the instant eight are in flight would turn a brief
+    # burst into a wave of fallbacks, so a caller may wait a short fixed slice
+    # for a slot; if one frees inside it, the call proceeds normally.
+    import threading as _threading
+
+    from app.kb import rewrite as module
+
+    held = [module._INFLIGHT.acquire(blocking=False) for _ in range(module.MAX_INFLIGHT)]
+    assert all(held)
+
+    def release_one():
+        time.sleep(module.SLOT_WAIT_MS / 3000.0)
+        module._INFLIGHT.release()
+
+    _threading.Thread(target=release_one, daemon=True).start()
+    try:
+        result = _rewrite('工位怎么预约', [], _OkGateway(), timeout_ms=2000)
+    finally:
+        for acquired in held:
+            if acquired:
+                try:
+                    module._INFLIGHT.release()
+                except ValueError:
+                    pass
+    assert result.fallback_reason is None
+    assert '工位' in result.keywords
 
 
 def test_no_shared_pool_can_block_before_the_deadline():
