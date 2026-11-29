@@ -359,6 +359,17 @@ def test_comparison_rewrites_are_not_read_from_labels():
     assert produced['keywords']
     assert produced['fallback_reason'] is None
 
+def _wait_for_quiet(module, timeout_s=5.0):
+    # Hung workers from earlier tests hold their slots until they really end;
+    # wait for the module to be idle so a count is meaningful.
+    deadline = time.monotonic() + timeout_s
+    while time.monotonic() < deadline:
+        if module.in_flight() == 0:
+            return 0
+        time.sleep(0.05)
+    return module.in_flight()
+
+
 def test_saturated_pool_falls_back_instead_of_queueing():
     # A gateway that hangs must not let unbounded work pile up: once every
     # worker is busy, further calls are refused and fall back immediately.
@@ -419,7 +430,7 @@ def test_slot_is_held_until_the_caller_returns():
     assert module._INFLIGHT._value == free_before
 
 
-def test_hung_call_hands_the_slot_to_the_callback():
+def test_hung_call_keeps_its_slot_until_the_worker_really_ends():
     from app.kb import rewrite as module
 
     class HangingGateway:
@@ -427,25 +438,47 @@ def test_hung_call_hands_the_slot_to_the_callback():
             time.sleep(0.5)
             return '{}'
 
+    baseline = _wait_for_quiet(module)
     result = _rewrite('工位怎么预约', [], HangingGateway(), timeout_ms=50)
     assert result.fallback_reason == 'timeout'
-    # the worker is still running, so the slot is still taken by the callback
-    assert module._INFLIGHT._value < module.MAX_INFLIGHT
+    # the worker is still running, so its slot is still taken
+    assert module.in_flight() == baseline + 1
+    time.sleep(0.7)
+    assert module.in_flight() == baseline
 
-def test_pool_has_a_shutdown_hook():
-    # A module-level pool must have a lifecycle exit, otherwise a restart or a
-    # long-running service leaves worker threads behind.
+
+def test_no_shared_pool_can_block_before_the_deadline():
+    # A shared executor would queue the ninth call inside submit() before the
+    # deadline was armed, so a saturated pool must not exist at all: every call
+    # owns a throwaway daemon thread that the caller joins with the deadline.
     from app.kb import rewrite as module
 
-    assert callable(module.shutdown_gateway_pool)
-    assert getattr(module._EXECUTOR, '_shutdown', False) is False
+    assert not hasattr(module, '_EXECUTOR')
+
+    class SlowGateway:
+        def complete(self, prompt, *, timeout_ms):
+            time.sleep(0.4)
+            return json.dumps(
+                {'standalone_question': '工位怎么预约', 'keywords': ['工位']},
+                ensure_ascii=False,
+            )
+
+    held = [module._INFLIGHT.acquire(blocking=False) for _ in range(module.MAX_INFLIGHT)]
+    try:
+        started = time.monotonic()
+        result = _rewrite('工位怎么预约', [], SlowGateway(), timeout_ms=40)
+        elapsed_ms = (time.monotonic() - started) * 1000
+    finally:
+        for acquired in held:
+            if acquired:
+                module._INFLIGHT.release()
+    assert result.fallback_reason == 'timeout'
+    assert elapsed_ms < 120, elapsed_ms
 
 
-def test_shutdown_pool_falls_back_instead_of_hanging():
-    # After a simulated shutdown, a call must fall back on its own deadline
-    # rather than block or raise out of rewrite().
-    import concurrent.futures
-
+def test_worker_slots_are_never_leaked_across_calls():
+    # Every success, timeout and gateway error must return its slot, otherwise
+    # the module would refuse work after a few failures.
     from app.kb import rewrite as module
 
     class SlowGateway:
@@ -453,18 +486,17 @@ def test_shutdown_pool_falls_back_instead_of_hanging():
             time.sleep(0.2)
             return json.dumps({'standalone_question': '工位', 'keywords': ['工位']})
 
-    original = module._EXECUTOR
-    module._EXECUTOR = concurrent.futures.ThreadPoolExecutor(max_workers=1)
-    module._EXECUTOR.shutdown(wait=True)
-    try:
-        started = time.monotonic()
-        result = _rewrite('工位怎么预约', [], SlowGateway(), timeout_ms=200)
-        elapsed_ms = (time.monotonic() - started) * 1000
-    finally:
-        module._EXECUTOR = original
-    assert result.fallback_reason == 'gateway_error'
-    assert result.standalone_question == '工位怎么预约'
-    assert elapsed_ms < 1000
+    class BadGateway:
+        def complete(self, prompt, *, timeout_ms):
+            raise RuntimeError('upstream down')
+
+    baseline = _wait_for_quiet(module)
+    _rewrite('工位怎么预约', [], SlowGateway(), timeout_ms=40)
+    _rewrite('工位怎么预约', [], BadGateway(), timeout_ms=200)
+    _rewrite('工位怎么预约', [], SlowGateway(), timeout_ms=2000)
+    time.sleep(0.4)
+    assert module.in_flight() == baseline
+
 
 def test_fallback_is_counted_and_logged_not_silent(caplog):
     # Falling back is required, but it must stay observable: a broken gateway

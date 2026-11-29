@@ -17,8 +17,6 @@ raises.
 """
 from __future__ import annotations
 
-import atexit
-import concurrent.futures
 import contextvars
 import logging
 import json
@@ -213,62 +211,52 @@ def _elapsed_ms(start: float) -> int:
     return max(0, int((time.monotonic() - start) * 1000))
 
 
-# A worker thread cannot be killed from outside in Python, so the only sound
-# defence against a gateway that hangs is to bound how many such threads may
-# exist.  The pool fixes the thread count; the semaphore refuses new work while
-# every worker is busy, so a hung gateway costs at most MAX_INFLIGHT threads and
-# callers still get an immediate fallback instead of queueing behind it.
+# A thread cannot be killed from outside in Python, so the only sound defence
+# against a gateway that hangs is to bound how many such threads may exist.
+# Each call gets its own daemon worker and the caller joins it with the
+# deadline; the semaphore refuses new work while every slot is taken, so a hung
+# gateway costs at most MAX_INFLIGHT threads and later callers fall back at once
+# instead of queueing behind it.  No work queue and no shared pool exist, so
+# there is nothing that can block before the deadline is even armed.
 MAX_INFLIGHT = 8
-_EXECUTOR = concurrent.futures.ThreadPoolExecutor(
-    max_workers=MAX_INFLIGHT, thread_name_prefix="kb-rewrite-gw"
-)
 _INFLIGHT = threading.BoundedSemaphore(MAX_INFLIGHT)
 
 
 def call_with_deadline(gateway: Any, prompt: str, timeout_ms: int) -> str:
-    """Enforce the deadline locally, independent of the gateway's cooperation.
+    """Run the gateway call on a bounded worker thread and join it with a deadline.
 
-    The gateway call runs on a bounded worker pool and the caller waits at most
-    timeout_ms for it, so a gateway that ignores its own deadline cannot block
-    the request path.  When the pool is saturated the call is refused outright:
-    threads are capped, the worker slot is only released when the gateway
-    actually returns, and the caller falls back either way.
+    The gateway is given its own timeout_ms as a courtesy, but this local join
+    is what actually enforces the deadline: the call cannot block the request
+    path, whatever the gateway does.  When every slot is taken the call is
+    refused outright instead of being queued.
     """
     if not _INFLIGHT.acquire(blocking=False):
         raise GatewayTimeout("gateway call pool saturated")
-    # The slot is released on the caller thread as soon as the call returns, so
-    # the caller's own wait is always covered by the slot.  Only when the caller
-    # gives up on a hung gateway does ownership move to the done callback, which
-    # releases the slot when that worker really finishes.
-    handed_off = False
-    try:
+    outcome: Dict[str, Any] = {}
+
+    def worker() -> None:
         try:
-            future = _EXECUTOR.submit(gateway.complete, prompt, timeout_ms=timeout_ms)
-        except RuntimeError as exc:  # executor already shut down
-            raise GatewayError("gateway executor unavailable") from exc
-        try:
-            return future.result(timeout=timeout_ms / 1000.0)
-        except concurrent.futures.TimeoutError as exc:
-            future.cancel()
-            handed_off = True
-            future.add_done_callback(lambda _: _INFLIGHT.release())
-            raise GatewayTimeout("gateway exceeded " + str(timeout_ms) + " ms") from exc
-    finally:
-        if not handed_off:
+            outcome["value"] = gateway.complete(prompt, timeout_ms=timeout_ms)
+        except BaseException as exc:  # re-raised on the caller thread
+            outcome["error"] = exc
+        finally:
+            # The slot lasts exactly as long as the worker thread: a hung call
+            # keeps holding it until the gateway really returns.
             _INFLIGHT.release()
 
+    thread = threading.Thread(target=worker, name="kb-rewrite-gw", daemon=True)
+    thread.start()
+    thread.join(timeout_ms / 1000.0)
+    if thread.is_alive():
+        raise GatewayTimeout("gateway exceeded " + str(timeout_ms) + " ms")
+    if "error" in outcome:
+        raise outcome["error"]
+    return outcome["value"]
 
-def shutdown_gateway_pool(wait: bool = False) -> None:
-    """Release the worker pool at application shutdown.
 
-    A long-running service should call this from its lifespan hook; it is also
-    registered with atexit so a plain process exits without lingering threads.
-    Calls made after shutdown fall back with 'gateway_error' instead of raising.
-    """
-    _EXECUTOR.shutdown(wait=wait)
-
-
-atexit.register(shutdown_gateway_pool)
+def in_flight() -> int:
+    """Number of gateway slots currently taken (for metrics and tests)."""
+    return MAX_INFLIGHT - _INFLIGHT._value
 
 
 def fallback_counts() -> Dict[str, int]:
