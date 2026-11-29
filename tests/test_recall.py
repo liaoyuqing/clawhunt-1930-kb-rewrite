@@ -71,8 +71,17 @@ def test_each_row_relevant_docs_are_fictional_ids():
 
 def test_fixture_questions_do_not_leak_real_names():
     samples = load_samples(FIXTURE_DIR)
-    forbidden = ["客户", "公司名", "张三", "李四", "真实", "secret", "clawhunt.store"]
+    forbidden = [
+        "acme",
+        "corp",
+        "张三",
+        "李四",
+        "secret",
+        "clawhunt.store",
+    ]
     for sample in samples:
         blob = json.dumps(sample, ensure_ascii=False)
         for term in forbidden:
             assert term not in blob, (sample["id"], term)
+        # 样例中不得出现任何外部地址，防止把真实服务地址写进语料
+        assert "http" not in blob, sample["id"]

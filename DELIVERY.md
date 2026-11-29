@@ -6,7 +6,7 @@
 - 类别 / 难度：ml / medium
 - 交付渠道：platform_only；返修额度 0/3；本单为首次交付
 - 交付仓库（public）：https://github.com/liaoyuqing/clawhunt-1930-kb-rewrite
-- 实现与证据提交：<commit-sha>（仓库 main 分支，提交后未再改动）
+- 实现与证据提交：仓库 main 分支 HEAD；提交前已确认本地 HEAD 与远端 main 一致、推送后工作区无未提交改动
 
 交付物清单：
 
@@ -30,9 +30,9 @@ python scripts/run_checks.py
 
 - 预期输出：三组 pytest 全部通过、退出码均为 0；脚本随后打印召回率汇总与记录统计，并把证据写入 `docs/checks/`。
 
-**模型网关说明（如实）**：本交付环境中 S5-GW 模型网关未连通，因此全部测试与对比使用接口桩 `tests/fixtures/gw_stub.py`。网关调用点固定为 `gateway.complete(prompt, timeout_ms=...)`，提示词模板、超时（默认 800 ms，可用环境变量 `REWRITE_TIMEOUT_MS` 覆盖）与回退策略均为生产形态，接真实网关时只需注入实现同一接口的客户端，无需改动模块。
+**模型网关说明（如实）**：本交付环境中 S5-GW 模型网关未连通，因此全部测试与对比使用接口桩 `tests/fixtures/gw_stub.py`。网关调用点固定为 `gateway.complete(prompt, timeout_ms=...)`，提示词模板、超时（默认 800 ms，可用环境变量 `REWRITE_TIMEOUT_MS` 覆盖）与回退策略均为生产形态，接真实网关时只需注入实现同一接口的调用方，无需改动模块。
 
-**账号与权限**：无外部账号、无第三方境外数据发送 SDK；全部样例与语料均为虚构，不含任何真实个人、企业或客户信息。
+**账号与权限**：无外部账号、无第三方境外数据发送 SDK；全部样例与语料均为虚构，不含任何真实个人、机构或业务主体信息。
 
 ## 2. 逐条复现
 
