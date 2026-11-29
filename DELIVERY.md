@@ -23,10 +23,10 @@
 - 依赖（`requirements.txt`）：pydantic>=2.0、jsonschema>=4.0、PyYAML>=6.0、SQLAlchemy>=2.0、pytest>=8.0。
 - 安装与运行：
 
-`bash
+```bash
 pip install -r requirements.txt
 python scripts/run_checks.py
-`
+```
 
 - 预期输出：三组 pytest 全部通过、退出码均为 0；脚本随后打印召回率汇总与记录统计，并把证据写入 `docs/checks/`。
 
@@ -38,7 +38,7 @@ python scripts/run_checks.py
 
 ### AC1 输出全部通过 JSON Schema 校验，校验失败与超时都走回退
 
-- **入口 / 输入**：`api/app/kb/schema.py`（`REWRITE_SCHEMA`，JSON Schema draft 2020-12，`additionalProperties=false`）与 `api/app/kb/rewrite.py`；输入为 30 组样例 `tests/fixtures/rewrite/s01.json` – `s30.json` 的网关输出，以及 4 类异常网关（非法 JSON、Schema 不合法、超时、网关异常）。
+- **入口 / 输入**：`api/app/kb/schema.py`（`REWRITE_SCHEMA`，JSON Schema draft 2020-12，`additionalProperties=false`）与 `api/app/kb/rewrite.py`；输入为 30 组样例 `tests/fixtures/rewrite/s01.json` 至 `tests/fixtures/rewrite/s30.json` 的网关输出，以及 4 类异常网关（非法 JSON、Schema 不合法、超时、网关异常）。
 - **操作**：在仓库根执行 `python scripts/run_checks.py`（其中以 `pytest tests/test_rewrite.py` 运行）。
 - **预期结果**：30/30 组网关输出通过 JSON Schema 校验；校验失败回退 `schema_invalid`、超时回退 `timeout`、网关异常回退 `gateway_error`，回退一律返回原问题 + 空关键词且不抛异常。
 - **实测结果**：139 个用例通过，退出码 0；30/30 组通过校验；回退原因覆盖 `timeout`、`schema_invalid`、`gateway_error` 三类。
