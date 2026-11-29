@@ -61,7 +61,9 @@ def topic_terms(vocabulary: Dict[str, List[str]], path: Path = SYNONYMS_PATH) ->
 
 
 def _entities(terms: Sequence[str]) -> List[str]:
-    return sorted(set(terms), key=len, reverse=True)
+    # Deterministic: longest first, ties broken by the term itself.  A bare
+    # key=len would inherit set iteration order, which varies per process.
+    return sorted(set(terms), key=lambda term: (-len(term), term))
 
 
 def find_entity(text: str, entities: Sequence[str]) -> str | None:
