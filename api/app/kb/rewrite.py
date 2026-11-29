@@ -19,6 +19,8 @@ from __future__ import annotations
 
 import atexit
 import concurrent.futures
+import contextvars
+import logging
 import json
 import os
 import re
@@ -44,6 +46,11 @@ REPO_ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_PROMPT_PATH = REPO_ROOT / "prompts" / "kb_rewrite" / "v1.md"
 DEFAULT_SYNONYMS_PATH = Path(__file__).resolve().parent / "synonyms.yaml"
 
+# Fallback is a product requirement (the user still gets an answer), but a
+# silent fallback would hide a broken gateway, so every fallback is also counted
+# and logged at WARNING level for operations.
+_LOGGER = logging.getLogger("kb.rewrite")
+_FALLBACK_COUNTS = contextvars.ContextVar("kb_rewrite_fallback_counts")
 FALLBACK_TIMEOUT = "timeout"
 FALLBACK_SCHEMA = "schema_invalid"
 FALLBACK_GATEWAY = "gateway_error"
@@ -264,9 +271,24 @@ def shutdown_gateway_pool(wait: bool = False) -> None:
 atexit.register(shutdown_gateway_pool)
 
 
+def fallback_counts() -> Dict[str, int]:
+    """Snapshot of fallback reasons observed in this context (for metrics)."""
+    return dict(_FALLBACK_COUNTS.get({}))
+
+
+def _note_fallback(reason: str) -> None:
+    # contextvars keeps the counter per request instead of a shared global,
+    # so concurrent requests cannot race on it.
+    counts = dict(_FALLBACK_COUNTS.get({}))
+    counts[reason] = counts.get(reason, 0) + 1
+    _FALLBACK_COUNTS.set(counts)
+    _LOGGER.warning("kb rewrite fell back to the original question: %s", reason)
+
+
 def _fallback(
     question: str, reason: str, latency_ms: int, prompt_version: str
 ) -> RewriteResult:
+    _note_fallback(reason)
     return RewriteResult(
         standalone_question=question,
         keywords=[],

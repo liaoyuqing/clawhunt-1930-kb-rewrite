@@ -465,3 +465,19 @@ def test_shutdown_pool_falls_back_instead_of_hanging():
     assert result.fallback_reason == 'gateway_error'
     assert result.standalone_question == '工位怎么预约'
     assert elapsed_ms < 1000
+
+def test_fallback_is_counted_and_logged_not_silent(caplog):
+    # Falling back is required, but it must stay observable: a broken gateway
+    # should show up in metrics and WARNING logs instead of disappearing.
+    from app.kb import rewrite as module
+
+    class BadGateway:
+        def complete(self, prompt, *, timeout_ms):
+            raise RuntimeError('upstream down')
+
+    before = module.fallback_counts().get('gateway_error', 0)
+    with caplog.at_level('WARNING', logger='kb.rewrite'):
+        result = _rewrite('工位怎么预约', [], BadGateway(), timeout_ms=200)
+    assert result.fallback_reason == 'gateway_error'
+    assert module.fallback_counts().get('gateway_error', 0) == before + 1
+    assert any('gateway_error' in record.getMessage() for record in caplog.records)

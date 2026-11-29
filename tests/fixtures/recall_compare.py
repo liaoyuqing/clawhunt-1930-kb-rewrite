@@ -105,7 +105,9 @@ def run_degenerate_control(samples: List[Dict], k: int = TOP_K) -> Dict:
     return {"equal": equal, "total": total, "pass": equal == total}
 
 
-def run_comparison(samples: List[Dict], k: int = TOP_K, retrievers=None) -> List[Dict]:
+def run_comparison(
+    samples: List[Dict], k: int = TOP_K, retrievers=None, arms: List[str] | None = None
+) -> List[Dict]:
     """Compare raw vs rewritten recall@k under every supplied retriever.
 
     The rewritten arm is produced by the deterministic rule rewriter from the
@@ -115,6 +117,12 @@ def run_comparison(samples: List[Dict], k: int = TOP_K, retrievers=None) -> List
     """
     if retrievers is None:
         retrievers = RETRIEVERS
+    # Every row also records the intermediate arm (de-referenced question,
+    # no expanded keywords), so a reviewer can separate the coreference gain
+    # from the synonym gain.  AC2 itself is judged on the full delivered
+    # contract: standalone question plus its keywords.
+    if arms is None:
+        arms = ["rewritten"]
     rows: List[Dict] = []
     for sample in samples:
         scope = Scope(frozenset(sample["scope"]["site_ids"]), frozenset())
@@ -126,6 +134,9 @@ def run_comparison(samples: List[Dict], k: int = TOP_K, retrievers=None) -> List
                 scope,
                 terms=produced["keywords"],
                 top_k=k,
+            )
+            standalone_ids = retriever.rank(
+                produced["standalone_question"], scope, terms=(), top_k=k
             )
             raw_recall = recall_at_k(sample["relevant_docs"], raw_ids, k)
             rewritten_recall = recall_at_k(sample["relevant_docs"], rewritten_ids, k)
@@ -140,6 +151,7 @@ def run_comparison(samples: List[Dict], k: int = TOP_K, retrievers=None) -> List
                     "raw_recall@10": raw_recall,
                     "rewritten_recall@10": rewritten_recall,
                     "raw_top10": ",".join(raw_ids),
+                    "standalone_hit": recall_at_k(sample["relevant_docs"], standalone_ids, k),
                     "rewritten_top10": ",".join(rewritten_ids),
                     "not_lower": 1 if rewritten_recall >= raw_recall else 0,
                 }
@@ -152,6 +164,7 @@ def summarize(rows: List[Dict], k: int = TOP_K, samples: List[Dict] | None = Non
     raw = sum(row["raw_recall@10"] for row in rows)
     rewritten = sum(row["rewritten_recall@10"] for row in rows)
     not_lower = sum(row["not_lower"] for row in rows)
+    standalone = sum(row.get("standalone_hit", 0) for row in rows)
     per_retriever: Dict[str, Dict] = {}
     for row in rows:
         bucket = per_retriever.setdefault(
@@ -161,6 +174,7 @@ def summarize(rows: List[Dict], k: int = TOP_K, samples: List[Dict] | None = Non
         bucket["raw"] += row["raw_recall@10"]
         bucket["rewritten"] += row["rewritten_recall@10"]
         bucket["not_lower"] += row["not_lower"]
+        bucket["standalone"] = bucket.get("standalone", 0) + row.get("standalone_hit", 0)
     per_category: Dict[str, Dict] = {}
     for row in rows:
         bucket = per_category.setdefault(
@@ -189,6 +203,7 @@ def summarize(rows: List[Dict], k: int = TOP_K, samples: List[Dict] | None = Non
         "per_category": per_category,
         "unchanged_rows": sum(1 for row in rows if row["raw_recall@10"] == row["rewritten_recall@10"]),
         "raw_hits": raw,
+        "standalone_hits": standalone,
         "rewritten_hits": rewritten,
         "raw_recall@k": round(raw / n, 4) if n else 0.0,
         "rewritten_recall@k": round(rewritten / n, 4) if n else 0.0,
@@ -238,6 +253,7 @@ def write_csv(rows: List[Dict], path: Path) -> None:
         "rewritten_question",
         "relevant_docs",
         "raw_recall@10",
+        "standalone_hit",
         "rewritten_recall@10",
         "raw_top10",
         "rewritten_top10",
@@ -266,8 +282,8 @@ def write_markdown(rows: List[Dict], summary: Dict, path: Path) -> None:
         "",
         "## 汇总",
         "",
-        "| 检索实现 | 不改写命中 | 改写命中 | 不改写召回率@10 | 改写召回率@10 | 不低于记录数 |",
-        "| --- | --- | --- | --- | --- | --- |",
+        "| 检索实现 | 不改写命中 | 仅补全命中 | 补全+同义命中 | 不改写召回率@10 | 改写召回率@10 | 不低于记录数 |",
+        "| --- | --- | --- | --- | --- | --- | --- |",
     ]
     for name in summary["retrievers"]:
         bucket = summary["per_retriever"][name]
@@ -276,6 +292,8 @@ def write_markdown(rows: List[Dict], summary: Dict, path: Path) -> None:
             + name
             + " | "
             + str(bucket["raw"]) + " / " + str(bucket["n"])
+            + " | "
+            + str(bucket.get("standalone", 0)) + " / " + str(bucket["n"])
             + " | "
             + str(bucket["rewritten"]) + " / " + str(bucket["n"])
             + " | "

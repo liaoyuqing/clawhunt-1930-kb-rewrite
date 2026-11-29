@@ -168,3 +168,14 @@ def test_per_category_buckets_cover_every_row():
     assert sum(bucket["n"] for bucket in buckets.values()) == summary["rows"]
     assert buckets["coreference"]["rewritten"] == buckets["coreference"]["n"]
     assert buckets["synonym"]["rewritten"] == buckets["synonym"]["n"]
+
+def test_intermediate_arm_is_reported_separately():
+    # AC2 is judged on the delivered contract (standalone question + expanded
+    # keywords), but the gap between the plain de-reference and the keyword
+    # expansion must be visible, so the gain is not attributed to the wrong step.
+    rows = run_comparison(load_samples(FIXTURE_DIR))
+    summary = summarize(rows)
+    assert all("standalone_hit" in row for row in rows)
+    assert 0 < summary["standalone_hits"] < summary["rewritten_hits"]
+    for name, bucket in summary["per_retriever"].items():
+        assert bucket["raw"] < bucket["standalone"] < bucket["rewritten"], name
