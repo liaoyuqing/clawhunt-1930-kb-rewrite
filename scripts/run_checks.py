@@ -18,6 +18,7 @@ Every value in ac-states.log is measured in this run; nothing is hard-coded.
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -28,6 +29,8 @@ API_DIR = REPO_ROOT / "api"
 for path in (str(REPO_ROOT), str(API_DIR), str(TESTS_DIR)):
     if path not in sys.path:
         sys.path.insert(0, path)
+
+_DURATION = re.compile(r"in \d+\.\d+s")
 
 CHECKS_DIR = REPO_ROOT / "docs" / "checks"
 CHECKS_DIR.mkdir(parents=True, exist_ok=True)
@@ -58,12 +61,18 @@ def run_pytest(target: str, log_name: str) -> int:
         encoding="utf-8",
         errors="replace",
     )
+    # pytest prints a wall-clock duration in its summary line.  Stripping it
+    # keeps the committed log reproducible: a clone that re-runs the same
+    # command must not show a dirty tree just because the machine was faster.
+    # Pass counts and exit codes are untouched.
+    stdout = _DURATION.sub("<elapsed>", done.stdout)
     payload = (
         "命令: " + " ".join(command)
         + "\n工作目录: " + str(REPO_ROOT)
+        + "\n说明: 汇总行的耗时已归一为 <elapsed>，用例数与退出码为实测原值"
         + "\n退出码: " + str(done.returncode)
         + "\n--- stdout ---\n"
-        + done.stdout
+        + stdout
         + "\n--- stderr ---\n"
         + done.stderr
     )

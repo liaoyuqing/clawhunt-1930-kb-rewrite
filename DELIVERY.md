@@ -78,7 +78,7 @@
 
 ## 5. 复现校验说明
 
-- 匿名访问（无 token）：仓库元信息与 `DELIVERY.md`、`ac-states.log`、`recall-comparison.md`、提示词、`rewrite.py` 均 200，见 `anon-access.log`；远端 tree = 本地 `HEAD^{tree}`，57 blob 0 差异。
+- 匿名访问（无 token）：仓库元信息与 `DELIVERY.md`、`ac-states.log`、`recall-comparison.md`、提示词、`rewrite.py` 均 200，见 `anon-access.log`；远端 tree = 本地 `HEAD^{tree}`，59 blob 0 差异。
 - 干净 clone：克隆到空目录跑 `pytest`，268 passed、退出码 0、`git status` 干净。
 - 证据口径：`ac-states.log` 五字段，数值现算。
 - 改写只产检索查询，过滤由检索层按身份施加；检索只吃语料与查询词，标签仅事后判分。L0 记录按「不直接展示、不得外发」只落本地 `runtime/`，仓库仅脱敏样例。
