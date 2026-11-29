@@ -1,0 +1,28 @@
+{
+  "id": "s18",
+  "category": "synonym",
+  "history": [],
+  "question": "座位怎么申请",
+  "expected": {
+    "standalone_question": "座位怎么申请",
+    "model_keywords": [
+      "座位",
+      "申请"
+    ],
+    "keywords": [
+      "座位",
+      "工位",
+      "席位",
+      "办公位",
+      "申请"
+    ]
+  },
+  "relevant_docs": [
+    "d05"
+  ],
+  "scope": {
+    "site_ids": [
+      "site-a"
+    ]
+  }
+}

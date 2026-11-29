@@ -1,0 +1,36 @@
+{
+  "id": "s07",
+  "category": "coreference",
+  "history": [
+    {
+      "role": "user",
+      "text": "前台几点上班"
+    },
+    {
+      "role": "assistant",
+      "text": "前台工作日 9 点上班。"
+    }
+  ],
+  "question": "那儿周末有人吗",
+  "expected": {
+    "standalone_question": "前台周末有人吗",
+    "model_keywords": [
+      "前台",
+      "周末"
+    ],
+    "keywords": [
+      "前台",
+      "接待台",
+      "服务台",
+      "周末"
+    ]
+  },
+  "relevant_docs": [
+    "d09"
+  ],
+  "scope": {
+    "site_ids": [
+      "site-a"
+    ]
+  }
+}

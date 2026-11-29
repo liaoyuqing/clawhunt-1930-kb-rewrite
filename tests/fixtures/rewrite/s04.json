@@ -1,0 +1,41 @@
+{
+  "id": "s04",
+  "category": "coreference",
+  "history": [
+    {
+      "role": "user",
+      "text": "工位怎么收费"
+    },
+    {
+      "role": "assistant",
+      "text": "工位按小时计费。"
+    }
+  ],
+  "question": "它支持月租吗",
+  "expected": {
+    "standalone_question": "工位支持月租吗",
+    "model_keywords": [
+      "工位",
+      "月租",
+      "收费"
+    ],
+    "keywords": [
+      "工位",
+      "座位",
+      "席位",
+      "办公位",
+      "月租",
+      "收费",
+      "费用",
+      "价格"
+    ]
+  },
+  "relevant_docs": [
+    "d05"
+  ],
+  "scope": {
+    "site_ids": [
+      "site-a"
+    ]
+  }
+}

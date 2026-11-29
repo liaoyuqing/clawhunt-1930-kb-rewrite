@@ -1,0 +1,30 @@
+{
+  "id": "s16",
+  "category": "synonym",
+  "history": [],
+  "question": "工位怎么预约",
+  "expected": {
+    "standalone_question": "工位怎么预约",
+    "model_keywords": [
+      "工位",
+      "预约"
+    ],
+    "keywords": [
+      "工位",
+      "座位",
+      "席位",
+      "办公位",
+      "预约",
+      "预订",
+      "预定"
+    ]
+  },
+  "relevant_docs": [
+    "d06"
+  ],
+  "scope": {
+    "site_ids": [
+      "site-a"
+    ]
+  }
+}

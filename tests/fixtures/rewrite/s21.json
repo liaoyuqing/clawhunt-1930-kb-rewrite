@@ -1,0 +1,28 @@
+{
+  "id": "s21",
+  "category": "synonym",
+  "history": [],
+  "question": "会议室可以容纳多少人",
+  "expected": {
+    "standalone_question": "会议室可以容纳多少人",
+    "model_keywords": [
+      "会议室",
+      "容纳"
+    ],
+    "keywords": [
+      "会议室",
+      "洽谈室",
+      "会客室",
+      "洽谈间",
+      "容纳"
+    ]
+  },
+  "relevant_docs": [
+    "d04"
+  ],
+  "scope": {
+    "site_ids": [
+      "site-a"
+    ]
+  }
+}

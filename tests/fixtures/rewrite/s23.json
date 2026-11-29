@@ -1,0 +1,28 @@
+{
+  "id": "s23",
+  "category": "synonym",
+  "history": [],
+  "question": "洽谈室几点开放",
+  "expected": {
+    "standalone_question": "洽谈室几点开放",
+    "model_keywords": [
+      "洽谈室",
+      "开放时间"
+    ],
+    "keywords": [
+      "洽谈室",
+      "会议室",
+      "会客室",
+      "洽谈间",
+      "开放时间"
+    ]
+  },
+  "relevant_docs": [
+    "d03"
+  ],
+  "scope": {
+    "site_ids": [
+      "site-a"
+    ]
+  }
+}

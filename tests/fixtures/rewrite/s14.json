@@ -1,0 +1,36 @@
+{
+  "id": "s14",
+  "category": "coreference",
+  "history": [
+    {
+      "role": "user",
+      "text": "知识库怎么检索"
+    },
+    {
+      "role": "assistant",
+      "text": "知识库支持关键词检索。"
+    }
+  ],
+  "question": "这个好查吗",
+  "expected": {
+    "standalone_question": "知识库好查吗",
+    "model_keywords": [
+      "知识库",
+      "检索"
+    ],
+    "keywords": [
+      "知识库",
+      "资料库",
+      "文库",
+      "检索"
+    ]
+  },
+  "relevant_docs": [
+    "d19"
+  ],
+  "scope": {
+    "site_ids": [
+      "site-a"
+    ]
+  }
+}

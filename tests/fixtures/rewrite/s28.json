@@ -1,0 +1,27 @@
+{
+  "id": "s28",
+  "category": "no_change",
+  "history": [],
+  "question": "餐厅的营业时间",
+  "expected": {
+    "standalone_question": "餐厅的营业时间",
+    "model_keywords": [
+      "餐厅",
+      "营业时间"
+    ],
+    "keywords": [
+      "餐厅",
+      "食堂",
+      "餐饮区",
+      "营业时间"
+    ]
+  },
+  "relevant_docs": [
+    "d12"
+  ],
+  "scope": {
+    "site_ids": [
+      "site-a"
+    ]
+  }
+}

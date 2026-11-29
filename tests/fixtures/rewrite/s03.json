@@ -1,0 +1,37 @@
+{
+  "id": "s03",
+  "category": "coreference",
+  "history": [
+    {
+      "role": "user",
+      "text": "洽谈室在几楼"
+    },
+    {
+      "role": "assistant",
+      "text": "洽谈室位于三层。"
+    }
+  ],
+  "question": "那儿有投影吗",
+  "expected": {
+    "standalone_question": "洽谈室有投影吗",
+    "model_keywords": [
+      "洽谈室",
+      "投影"
+    ],
+    "keywords": [
+      "洽谈室",
+      "会议室",
+      "会客室",
+      "洽谈间",
+      "投影"
+    ]
+  },
+  "relevant_docs": [
+    "d04"
+  ],
+  "scope": {
+    "site_ids": [
+      "site-a"
+    ]
+  }
+}

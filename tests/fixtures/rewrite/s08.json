@@ -1,0 +1,36 @@
+{
+  "id": "s08",
+  "category": "coreference",
+  "history": [
+    {
+      "role": "user",
+      "text": "休息区在哪里"
+    },
+    {
+      "role": "assistant",
+      "text": "休息区在二层东侧。"
+    }
+  ],
+  "question": "它几点开放",
+  "expected": {
+    "standalone_question": "休息区几点开放",
+    "model_keywords": [
+      "休息区",
+      "开放时间"
+    ],
+    "keywords": [
+      "休息区",
+      "休闲区",
+      "休憩区",
+      "开放时间"
+    ]
+  },
+  "relevant_docs": [
+    "d11"
+  ],
+  "scope": {
+    "site_ids": [
+      "site-a"
+    ]
+  }
+}

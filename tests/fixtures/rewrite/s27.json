@@ -1,0 +1,27 @@
+{
+  "id": "s27",
+  "category": "no_change",
+  "history": [],
+  "question": "会员卡怎么挂失",
+  "expected": {
+    "standalone_question": "会员卡怎么挂失",
+    "model_keywords": [
+      "会员卡",
+      "挂失"
+    ],
+    "keywords": [
+      "会员卡",
+      "会员证",
+      "门禁卡",
+      "挂失"
+    ]
+  },
+  "relevant_docs": [
+    "d07"
+  ],
+  "scope": {
+    "site_ids": [
+      "site-a"
+    ]
+  }
+}

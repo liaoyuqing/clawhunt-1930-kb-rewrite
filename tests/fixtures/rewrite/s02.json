@@ -1,0 +1,41 @@
+{
+  "id": "s02",
+  "category": "coreference",
+  "history": [
+    {
+      "role": "user",
+      "text": "会议室怎么预约"
+    },
+    {
+      "role": "assistant",
+      "text": "会议室可在会员端提交预约。"
+    }
+  ],
+  "question": "这个要提前多久",
+  "expected": {
+    "standalone_question": "会议室要提前多久",
+    "model_keywords": [
+      "会议室",
+      "提前",
+      "预约"
+    ],
+    "keywords": [
+      "会议室",
+      "洽谈室",
+      "会客室",
+      "洽谈间",
+      "提前",
+      "预约",
+      "预订",
+      "预定"
+    ]
+  },
+  "relevant_docs": [
+    "d03"
+  ],
+  "scope": {
+    "site_ids": [
+      "site-a"
+    ]
+  }
+}

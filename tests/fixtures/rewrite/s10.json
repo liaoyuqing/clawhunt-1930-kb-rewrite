@@ -1,0 +1,41 @@
+{
+  "id": "s10",
+  "category": "coreference",
+  "history": [
+    {
+      "role": "user",
+      "text": "展厅怎么预约"
+    },
+    {
+      "role": "assistant",
+      "text": "展厅需提前一天预约。"
+    }
+  ],
+  "question": "这个要收费吗",
+  "expected": {
+    "standalone_question": "展厅预约要收费吗",
+    "model_keywords": [
+      "展厅",
+      "收费",
+      "预约"
+    ],
+    "keywords": [
+      "展厅",
+      "展示区",
+      "展览区",
+      "收费",
+      "费用",
+      "价格",
+      "预约",
+      "预订"
+    ]
+  },
+  "relevant_docs": [
+    "d14"
+  ],
+  "scope": {
+    "site_ids": [
+      "site-a"
+    ]
+  }
+}

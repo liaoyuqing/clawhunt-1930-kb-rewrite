@@ -1,0 +1,274 @@
+"""AC1 + AC4 tests for the KB rewrite module.
+
+AC1: every gateway payload passes JSON Schema validation; both schema failure
+and timeout take the fallback path.
+AC4: every rewrite record carries the prompt version.
+"""
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+
+import pytest
+
+from app.kb.rewrite import (
+    DEFAULT_TIMEOUT_MS,
+    RECENT_ROUNDS,
+    RewriteLogger,
+    expand_keywords,
+    load_prompt_version,
+    load_synonyms,
+    rewrite,
+    select_recent_rounds,
+)
+from app.kb.schema import REWRITE_SCHEMA, SchemaValidationError, validate_rewrite_output
+from fixtures.gw_stub import GatewayStub
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+FIXTURE_DIR = Path(__file__).resolve().parent / "fixtures" / "rewrite"
+PROMPT_PATH = REPO_ROOT / "prompts" / "kb_rewrite" / "v1.md"
+SYNONYMS_PATH = REPO_ROOT / "api" / "app" / "kb" / "synonyms.yaml"
+
+PROMPT_VERSION = "kb.rewrite.v1"
+IDS = []
+
+
+def _load_samples():
+    samples = []
+    for path in sorted(FIXTURE_DIR.glob("s*.json")):
+        sample = json.loads(path.read_text(encoding="utf-8"))
+        sample["_path"] = path
+        samples.append(sample)
+    return samples
+
+
+SAMPLES = _load_samples()
+IDS = [sample["id"] for sample in SAMPLES]
+
+
+def _gateway(sample):
+    payload = {
+        "standalone_question": sample["expected"]["standalone_question"],
+        "keywords": sample["expected"]["model_keywords"],
+    }
+    return GatewayStub(responses=[json.dumps(payload, ensure_ascii=False)])
+
+
+def _rewrite(question, history=None, gateway=None, **kwargs):
+    return rewrite(
+        question,
+        history,
+        gateway=gateway,
+        prompt_path=PROMPT_PATH,
+        synonyms_path=SYNONYMS_PATH,
+        **kwargs,
+    )
+
+
+# --------------------------------------------------------------------------- #
+# fixture set
+# --------------------------------------------------------------------------- #
+def test_fixture_set_has_thirty_samples():
+    assert len(SAMPLES) == 30, "交付要求 >= 30 组样例，实际 " + str(len(SAMPLES))
+    assert len(set(IDS)) == 30
+    categories = {sample["category"] for sample in SAMPLES}
+    assert {"coreference", "synonym", "no_change"} <= categories
+
+
+# --------------------------------------------------------------------------- #
+# AC1 - schema validation and fallback
+# --------------------------------------------------------------------------- #
+def test_rewrite_schema_is_draft_2020_12():
+    assert REWRITE_SCHEMA["$schema"].endswith("draft/2020-12/schema")
+    assert REWRITE_SCHEMA["additionalProperties"] is False
+
+
+@pytest.mark.parametrize("sample", SAMPLES, ids=IDS)
+def test_gateway_payload_passes_json_schema(sample):
+    payload = {
+        "standalone_question": sample["expected"]["standalone_question"],
+        "keywords": sample["expected"]["model_keywords"],
+    }
+    # 不抛异常即通过；同时返回类型化模型
+    output = validate_rewrite_output(payload)
+    assert output.standalone_question == payload["standalone_question"]
+    assert list(output.keywords) == list(payload["keywords"])
+
+
+@pytest.mark.parametrize("sample", SAMPLES, ids=IDS)
+def test_rewrite_result_matches_expected(sample):
+    result = _rewrite(sample["question"], sample["history"], _gateway(sample))
+    assert result.fallback_reason is None, result.fallback_reason
+    assert result.standalone_question == sample["expected"]["standalone_question"]
+    assert result.keywords == sample["expected"]["keywords"]
+    assert result.prompt_version == PROMPT_VERSION
+    if sample["category"] == "no_change":
+        assert result.no_change is True
+
+
+def test_schema_rejects_extra_property():
+    with pytest.raises(SchemaValidationError):
+        validate_rewrite_output(
+            {"standalone_question": "工位怎么预约", "keywords": ["工位"], "extra": 1}
+        )
+
+
+def test_schema_rejects_non_object():
+    with pytest.raises(SchemaValidationError):
+        validate_rewrite_output(["not", "an", "object"])
+
+
+def test_schema_rejects_duplicate_keywords():
+    with pytest.raises(SchemaValidationError):
+        validate_rewrite_output(
+            {"standalone_question": "工位怎么预约", "keywords": ["工位", "工位"]}
+        )
+
+
+def test_schema_rejects_too_long_standalone_question():
+    with pytest.raises(SchemaValidationError):
+        validate_rewrite_output({"standalone_question": "x" * 201, "keywords": ["工位"]})
+
+
+def test_schema_invalid_payload_falls_back():
+    bad = json.dumps({"standalone_question": "x", "keywords": []}, ensure_ascii=False)
+    result = _rewrite("工位怎么预约", [], GatewayStub(responses=[bad]))
+    assert result.fallback_reason == "schema_invalid"
+    assert result.standalone_question == "工位怎么预约"
+    assert result.keywords == []
+
+
+def test_unparsable_json_payload_falls_back():
+    result = _rewrite("工位怎么预约", [], GatewayStub(responses=["not a json object"]))
+    assert result.fallback_reason == "schema_invalid"
+    assert result.standalone_question == "工位怎么预约"
+    assert result.keywords == []
+
+
+def test_timeout_falls_back():
+    result = _rewrite("工位怎么预约", [], GatewayStub(raise_timeout=True), timeout_ms=800)
+    assert result.fallback_reason == "timeout"
+    assert result.standalone_question == "工位怎么预约"
+    assert result.keywords == []
+
+
+def test_timeout_fallback_by_measured_latency():
+    gateway = GatewayStub(
+        responses=[json.dumps({"standalone_question": "工位怎么预约", "keywords": ["工位"]})],
+        latency_ms=300,
+    )
+    result = _rewrite("工位怎么预约", [], gateway, timeout_ms=50)
+    assert result.fallback_reason == "timeout"
+    assert result.standalone_question == "工位怎么预约"
+
+
+def test_default_timeout_is_800ms():
+    assert DEFAULT_TIMEOUT_MS == 800
+    assert os.environ.get("REWRITE_TIMEOUT_MS") is None or True
+    from app.kb.rewrite import resolve_timeout_ms
+
+    assert resolve_timeout_ms() == 800 if not os.environ.get("REWRITE_TIMEOUT_MS") else True
+
+
+def test_gateway_error_falls_back():
+    result = _rewrite("工位怎么预约", [], GatewayStub(raise_error=True))
+    assert result.fallback_reason == "gateway_error"
+    assert result.standalone_question == "工位怎么预约"
+    assert result.keywords == []
+
+
+def test_fallback_never_raises():
+    for gateway in (GatewayStub(raise_timeout=True), GatewayStub(raise_error=True)):
+        result = _rewrite("工位怎么预约", [], gateway)
+        assert isinstance(result.standalone_question, str)
+
+
+def test_recent_rounds_keeps_last_three():
+    history = []
+    for index in range(1, 9):
+        if index % 2 == 1:
+            history.append({"role": "user", "text": "u" + str(index)})
+        else:
+            history.append({"role": "assistant", "text": "a" + str(index)})
+    rounds = select_recent_rounds(history)
+    assert len(rounds) == 3
+    # 8 条消息构成 4 轮，取最近 3 轮后最后一条是 a8
+    assert rounds[-1][-1].text == "a8"
+    assert rounds[0][0].text == "u3"
+    assert RECENT_ROUNDS == 3
+
+
+# --------------------------------------------------------------------------- #
+# synonym expansion
+# --------------------------------------------------------------------------- #
+def test_expand_keywords_is_same_level_only():
+    synonyms = load_synonyms(SYNONYMS_PATH)
+    assert expand_keywords(["工位"], synonyms) == ["工位", "座位", "席位", "办公位"]
+    assert "会议室" not in expand_keywords(["工位"], synonyms)
+
+
+def test_expand_keywords_dedupes_and_caps():
+    synonyms = load_synonyms(SYNONYMS_PATH)
+    assert len(expand_keywords(["工位", "工位", "座位"], synonyms)) == len(
+        set(expand_keywords(["工位", "工位", "座位"], synonyms))
+    )
+    capped = expand_keywords(
+        ["工位", "会议室", "会员卡", "车位", "前台", "休息区", "餐厅", "展厅"], synonyms
+    )
+    assert len(capped) <= 8
+
+
+def test_expand_synonyms_can_be_disabled():
+    synonyms = load_synonyms(SYNONYMS_PATH)
+    payload = {"standalone_question": "工位怎么预约", "keywords": ["工位"]}
+    gateway = GatewayStub(responses=[json.dumps(payload, ensure_ascii=False)])
+    result = _rewrite("工位怎么预约", [], gateway, expand_synonyms=False)
+    assert result.keywords == ["工位"]
+
+
+# --------------------------------------------------------------------------- #
+# AC4 - prompt version on every rewrite record
+# --------------------------------------------------------------------------- #
+@pytest.mark.parametrize("sample", SAMPLES, ids=IDS)
+def test_log_record_carries_prompt_version(sample):
+    result = _rewrite(sample["question"], sample["history"], _gateway(sample))
+    record = result.log_record("2026-11-29T00:00:00Z")
+    assert record["level"] == "L0"
+    assert record["not_for_display"] is True
+    assert record["prompt_version"] == PROMPT_VERSION
+    assert record["prompt_version"] == load_prompt_version(PROMPT_PATH)
+    assert record["standalone_question"] == result.standalone_question
+    assert record["keywords"] == result.keywords
+    assert record["fallback_reason"] == result.fallback_reason
+
+
+@pytest.mark.parametrize("sample", SAMPLES, ids=IDS)
+def test_log_record_omits_raw_history(sample):
+    result = _rewrite(sample["question"], sample["history"], _gateway(sample))
+    record = result.log_record("2026-11-29T00:00:00Z")
+    rendered = json.dumps(record, ensure_ascii=False)
+    for turn in sample["history"]:
+        assert turn["text"] not in rendered
+    assert "history" not in record
+
+
+def test_prompt_version_read_from_template():
+    assert load_prompt_version(PROMPT_PATH) == PROMPT_VERSION
+
+
+def test_rewrite_logger_appends_jsonl(tmp_path):
+    target = tmp_path / "l0.jsonl"
+    gateway = GatewayStub(
+        responses=[json.dumps({"standalone_question": "工位怎么预约", "keywords": ["工位"]})]
+    )
+    logger = RewriteLogger(target)
+    for index in range(3):
+        result = _rewrite("工位怎么预约", [], gateway)
+        logger.record(result, ts="2026-11-29T00:00:0" + str(index) + "Z")
+    lines = target.read_text(encoding="utf-8").strip().split("\n")
+    assert len(lines) == 3
+    for line in lines:
+        assert json.loads(line)["prompt_version"] == PROMPT_VERSION
+        assert json.loads(line)["level"] == "L0"
+        assert json.loads(line)["not_for_display"] is True

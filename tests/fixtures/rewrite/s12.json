@@ -1,0 +1,40 @@
+{
+  "id": "s12",
+  "category": "coreference",
+  "history": [
+    {
+      "role": "user",
+      "text": "车位怎么申请"
+    },
+    {
+      "role": "assistant",
+      "text": "车位可在前台申请。"
+    }
+  ],
+  "question": "它要收费吗",
+  "expected": {
+    "standalone_question": "车位要收费吗",
+    "model_keywords": [
+      "车位",
+      "收费",
+      "申请"
+    ],
+    "keywords": [
+      "车位",
+      "停车位",
+      "停车区",
+      "收费",
+      "费用",
+      "价格",
+      "申请"
+    ]
+  },
+  "relevant_docs": [
+    "d17"
+  ],
+  "scope": {
+    "site_ids": [
+      "site-a"
+    ]
+  }
+}

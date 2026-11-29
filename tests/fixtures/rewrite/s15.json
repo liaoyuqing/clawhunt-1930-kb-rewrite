@@ -1,0 +1,40 @@
+{
+  "id": "s15",
+  "category": "coreference",
+  "history": [
+    {
+      "role": "user",
+      "text": "文档怎么借阅"
+    },
+    {
+      "role": "assistant",
+      "text": "文档可在知识库借阅。"
+    }
+  ],
+  "question": "它要收费吗",
+  "expected": {
+    "standalone_question": "文档借阅要收费吗",
+    "model_keywords": [
+      "文档",
+      "借阅",
+      "收费"
+    ],
+    "keywords": [
+      "文档",
+      "资料",
+      "文件",
+      "借阅",
+      "收费",
+      "费用",
+      "价格"
+    ]
+  },
+  "relevant_docs": [
+    "d20"
+  ],
+  "scope": {
+    "site_ids": [
+      "site-a"
+    ]
+  }
+}

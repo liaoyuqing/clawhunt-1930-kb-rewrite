@@ -1,0 +1,38 @@
+{
+  "id": "s11",
+  "category": "coreference",
+  "history": [
+    {
+      "role": "user",
+      "text": "健身房几点开门"
+    },
+    {
+      "role": "assistant",
+      "text": "健身房早 6 点开门。"
+    }
+  ],
+  "question": "它周末开吗",
+  "expected": {
+    "standalone_question": "健身房周末开吗",
+    "model_keywords": [
+      "健身房",
+      "周末",
+      "开放时间"
+    ],
+    "keywords": [
+      "健身房",
+      "健身区",
+      "运动区",
+      "周末",
+      "开放时间"
+    ]
+  },
+  "relevant_docs": [
+    "d15"
+  ],
+  "scope": {
+    "site_ids": [
+      "site-a"
+    ]
+  }
+}

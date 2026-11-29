@@ -1,0 +1,43 @@
+# 同义词表（可配置）——只收录同层词，不收录上下位词。
+# 工位 / 座位 同层可互扩；会议室 / 洽谈室 同层可互扩。
+# 「会议室 -> 场地」这类上下位扩展刻意不收录，避免把整个场地类文档全部召回。
+version: 1
+groups:
+  - id: workspace
+    terms: [工位, 座位, 席位, 办公位]
+  - id: meeting_room
+    terms: [会议室, 洽谈室, 会客室, 洽谈间]
+  - id: member_card
+    terms: [会员卡, 会员证, 门禁卡]
+  - id: parking
+    terms: [车位, 停车位, 停车区]
+  - id: reception
+    terms: [前台, 接待台, 服务台]
+  - id: lounge
+    terms: [休息区, 休闲区, 休憩区]
+  - id: dining
+    terms: [餐厅, 食堂, 餐饮区]
+  - id: exhibition
+    terms: [展厅, 展示区, 展览区]
+  - id: gym
+    terms: [健身房, 健身区, 运动区]
+  - id: multi_hall
+    terms: [多功能厅, 综合厅, 活动厅]
+  - id: bulletin
+    terms: [公告栏, 公告板, 公示栏]
+  - id: document
+    terms: [文档, 资料, 文件]
+  - id: knowledge_base
+    terms: [知识库, 资料库, 文库]
+  - id: booking
+    terms: [预约, 预订, 预定]
+  - id: checkout
+    terms: [退房, 退订, 离店]
+  - id: opening
+    terms: [开门, 开放, 开始营业]
+  - id: closing
+    terms: [关门, 关闭, 停止营业]
+  - id: capacity
+    terms: [容量, 容纳人数, 可容纳]
+  - id: fee
+    terms: [收费, 费用, 价格]

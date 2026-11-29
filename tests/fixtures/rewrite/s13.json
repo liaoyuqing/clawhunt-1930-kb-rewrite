@@ -1,0 +1,36 @@
+{
+  "id": "s13",
+  "category": "coreference",
+  "history": [
+    {
+      "role": "user",
+      "text": "公告栏在哪里"
+    },
+    {
+      "role": "assistant",
+      "text": "公告栏在一层大厅。"
+    }
+  ],
+  "question": "它更新及时吗",
+  "expected": {
+    "standalone_question": "公告栏更新及时吗",
+    "model_keywords": [
+      "公告栏",
+      "更新"
+    ],
+    "keywords": [
+      "公告栏",
+      "公告板",
+      "公示栏",
+      "更新"
+    ]
+  },
+  "relevant_docs": [
+    "d18"
+  ],
+  "scope": {
+    "site_ids": [
+      "site-a"
+    ]
+  }
+}

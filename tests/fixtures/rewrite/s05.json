@@ -1,0 +1,41 @@
+{
+  "id": "s05",
+  "category": "coreference",
+  "history": [
+    {
+      "role": "user",
+      "text": "座位怎么预约"
+    },
+    {
+      "role": "assistant",
+      "text": "座位可在小程序登记。"
+    }
+  ],
+  "question": "这个要押金吗",
+  "expected": {
+    "standalone_question": "座位要押金吗",
+    "model_keywords": [
+      "座位",
+      "押金",
+      "预约"
+    ],
+    "keywords": [
+      "座位",
+      "工位",
+      "席位",
+      "办公位",
+      "押金",
+      "预约",
+      "预订",
+      "预定"
+    ]
+  },
+  "relevant_docs": [
+    "d06"
+  ],
+  "scope": {
+    "site_ids": [
+      "site-a"
+    ]
+  }
+}

@@ -1,0 +1,31 @@
+{
+  "id": "s30",
+  "category": "no_change",
+  "history": [],
+  "question": "知识库怎么检索文档",
+  "expected": {
+    "standalone_question": "知识库怎么检索文档",
+    "model_keywords": [
+      "知识库",
+      "检索",
+      "文档"
+    ],
+    "keywords": [
+      "知识库",
+      "资料库",
+      "文库",
+      "检索",
+      "文档",
+      "资料",
+      "文件"
+    ]
+  },
+  "relevant_docs": [
+    "d19"
+  ],
+  "scope": {
+    "site_ids": [
+      "site-a"
+    ]
+  }
+}

@@ -1,0 +1,40 @@
+{
+  "id": "s01",
+  "category": "coreference",
+  "history": [
+    {
+      "role": "user",
+      "text": "多功能厅能坐多少人"
+    },
+    {
+      "role": "assistant",
+      "text": "多功能厅可容纳 120 人。"
+    }
+  ],
+  "question": "那它几点关门",
+  "expected": {
+    "standalone_question": "多功能厅几点关门",
+    "model_keywords": [
+      "多功能厅",
+      "关门",
+      "开放时间"
+    ],
+    "keywords": [
+      "多功能厅",
+      "综合厅",
+      "活动厅",
+      "关门",
+      "关闭",
+      "停止营业",
+      "开放时间"
+    ]
+  },
+  "relevant_docs": [
+    "d02"
+  ],
+  "scope": {
+    "site_ids": [
+      "site-a"
+    ]
+  }
+}

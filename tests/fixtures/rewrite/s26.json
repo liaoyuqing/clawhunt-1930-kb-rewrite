@@ -1,0 +1,29 @@
+{
+  "id": "s26",
+  "category": "no_change",
+  "history": [],
+  "question": "多功能厅的容量是多少",
+  "expected": {
+    "standalone_question": "多功能厅的容量是多少",
+    "model_keywords": [
+      "多功能厅",
+      "容量"
+    ],
+    "keywords": [
+      "多功能厅",
+      "综合厅",
+      "活动厅",
+      "容量",
+      "容纳人数",
+      "可容纳"
+    ]
+  },
+  "relevant_docs": [
+    "d02"
+  ],
+  "scope": {
+    "site_ids": [
+      "site-a"
+    ]
+  }
+}

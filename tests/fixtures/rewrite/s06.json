@@ -1,0 +1,38 @@
+{
+  "id": "s06",
+  "category": "coreference",
+  "history": [
+    {
+      "role": "user",
+      "text": "会员卡丢了怎么办"
+    },
+    {
+      "role": "assistant",
+      "text": "会员卡可在会员端挂失。"
+    }
+  ],
+  "question": "它要收手续费吗",
+  "expected": {
+    "standalone_question": "会员卡挂失要收手续费吗",
+    "model_keywords": [
+      "会员卡",
+      "挂失",
+      "手续费"
+    ],
+    "keywords": [
+      "会员卡",
+      "会员证",
+      "门禁卡",
+      "挂失",
+      "手续费"
+    ]
+  },
+  "relevant_docs": [
+    "d07"
+  ],
+  "scope": {
+    "site_ids": [
+      "site-a"
+    ]
+  }
+}

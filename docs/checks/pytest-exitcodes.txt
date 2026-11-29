@@ -1,0 +1,3 @@
+tests/test_rewrite.py	0
+tests/test_ac3_scope.py	0
+tests/test_recall.py	0
