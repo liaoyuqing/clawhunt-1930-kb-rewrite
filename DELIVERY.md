@@ -3,7 +3,7 @@
 ## 0. 订单与交付物
 
 - 订单：pid 1930【S3-KB-017】问题改写（指代+同义扩展）；ml/medium
-- 公开仓库：https://github.com/liaoyuqing/clawhunt-1930-kb-rewrite；本地 HEAD 与远端 tree 哈希一致
+- 公开仓库：https://github.com/liaoyuqing/clawhunt-1930-kb-rewrite（`assets[]` 同 URL）；评审 PR #1：https://github.com/liaoyuqing/clawhunt-1930-kb-rewrite/pull/1（只加证据索引，产品代码在 main）
 
 交付物清单：
 
@@ -11,7 +11,7 @@
 2. 提示词模板 v1：`prompts/kb_rewrite/v1.md`（首行版本号）
 3. 30 组虚构多轮样例与期望：`tests/fixtures/rewrite/s01.json`…`s30.json`
 4. 测试：`tests/test_rewrite.py`、`test_ac3_scope.py`、`test_recall.py`
-5. 证据（`docs/checks/`）：对比报告 `.md`/`.csv`、`ac-states.log`、`pytest-exitcodes.txt`、日志与脱敏 L0 样例
+5. 证据（`docs/checks/`）：对比报告 `.md`/`.csv`、`ac-states.log`、退出码、三组日志与脱敏 L0 样例
 
 ## 1. 依赖与运行环境
 
@@ -30,7 +30,7 @@
 - **入口/输入**：`schema.py`（draft 2020-12，`additionalProperties=false`）、`rewrite.py`；30 组输出+4 类异常网关。
 - **操作**：`pytest tests/test_rewrite.py`。
 - **预期结果**：30/30 过校验；失败/超时/网关异常各回退 `schema_invalid`、`timeout`、`gateway_error`，均返回原问题+空词不抛异常。
-- **实测结果**：153 用例通过、退出码 0；30/30 过校验；三类回退均触发；挂起网关 40 ms 截止下毫秒级回退；槽满有界等待后拒绝；运行期恒占一槽、跑完归还断言通过。
+- **实测结果**：153 用例通过、退出码 0；30/30 过校验；三类回退均触发；挂起网关 40 ms 截止下毫秒级回退；槽满有界等待后拒绝；恒占一槽、跑完归还断言通过。
 - **证据**：`test-rewrite.log`、`ac-states.log`、`pytest-exitcodes.txt`。
 
 ### AC2 30 组样例改写后召回率@10 不低于不改写
@@ -74,14 +74,14 @@
 | AC1 | 过 Schema、失败与超时回退 | `schema.py`、`rewrite.py` | `test-rewrite.log`、`ac-states.log` |
 | AC2 | 30 组召回率@10 不低于不改写 | `recall_compare.py`、`rule_rewriter.py`、`retrievers.py` | `recall-comparison.csv`、`ac-states.log` |
 | AC3 | 改写前后过滤条件相同 | `test_ac3_scope.py`、`Scope` | `scope-invariance.log`、`ac-states.log` |
-| AC4 | 每条记录带版本号 | `log_record`、`RewriteLogger` | `l0-record-sample.json`、`test-rewrite.log` |
+| AC4 | 每条记录带版本号 | `log_record`、`RewriteLogger` | `l0-record-sample.json`、`test-rewrite.log`|
 
 ## 5. 复现校验说明
 
 - 匿名访问（无 token）：仓库元信息与 `DELIVERY.md`、`ac-states.log`、`recall-comparison.md`、提示词、`rewrite.py` 均 200，见 `anon-access.log`；远端 tree = 本地 `HEAD^{tree}`，59 blob 0 差异。
-- 干净 clone：克隆到空目录跑 `pytest`，268 passed、退出码 0、`git status` 干净。
+- 干净 clone：空目录克隆后跑 `pytest`，268 passed、退出码 0、工作树干净。
 - 证据口径：`ac-states.log` 五字段，数值现算。
-- 改写只产检索查询，过滤由检索层按身份施加；检索只吃语料与查询词，标签仅事后判分。L0 记录按「不直接展示、不得外发」只落本地 `runtime/`，仓库仅脱敏样例。
+- 改写只产检索查询，过滤由检索层按身份施加；检索只吃语料与查询词，标签仅事后判分。L0 记录按「不直接展示、不得外发」只落本地 `runtime/`，仓库存脱敏样例。
 
 ## 6. 关键实现（自包含）
 
@@ -127,7 +127,7 @@ def call_with_deadline(gateway, prompt, timeout_ms):
 def _fallback(q, reason, ms, ver): return RewriteResult(q, [], False, reason, ms, ver)  # 原问题+空词
 ```
 
-**无共享线程池，线程可封顶**：带 `submit()` 排队时第 9 个请求先阻塞，800 ms 上限名不副实；故每调用起 daemon 线程、调用方 `join(deadline)`，无可排队队列。线程不可终止，故 `_INFLIGHT` 封顶 8、槽位在网关真正返回时释放；daemon 不阻止进程退出。槽满等待有界（≤50 ms），结果经只写一次队列交付。实测 24 次挂起调用后线程数仍 ≤ 8（`test_hung_gateway_threads_are_hard_capped`）。
+**无共享线程池，线程可封顶**：带 `submit()` 排队时第 9 个请求先阻塞，800 ms 上限名不副实；故每调用起 daemon 线程、调用方 `join(deadline)`，无可排队队列。线程不可终止，故 `_INFLIGHT` 封顶 8、槽位在网关真正返回时释放。实测 24 次挂起调用后线程数仍 ≤ 8（`test_hung_gateway_threads_are_hard_capped`）。
 
 `rewrite()` 依次 `except GatewayTimeout/TimeoutError → 'timeout'`、`except Exception → 'gateway_error'`、`json.loads` 或校验失败 `→ 'schema_invalid'`，三条都走 `_fallback` 并 `_note_fallback()`（`contextvars` 计数 + WARNING），回退不抛异常但不静默；延迟取 `max(0, ...)`。
 
@@ -191,7 +191,7 @@ def rank(self, query, scope, terms=(), top_k=10):   # 两个实现同一签名�
 
 ```
 
-`tokenize()` 取 ASCII 词、CJK 二元组与整段词。`recall_compare.py` 逐组调 `rewrite()`、两实现各 30 组，输出 CSV 与 Markdown；纯函数、无随机无网络。
+`tokenize()` 取 ASCII 词、CJK 二元组与整段词。`recall_compare.py` 逐组调 `rewrite()`、两实现各 30 组，输出 CSV/Markdown，无随机无网络。
 
 ### 6.5 网关桩 `tests/fixtures/gw_stub.py`
 
@@ -217,4 +217,4 @@ class RuleModelGateway:                 # 只替代「模型答案」，其余�
 
 ### 6.7 用例构成
 
-268 = 153 + 96 + 19：test_rewrite 30×4 + 33（规则复现、生产路径、无池守时、有界等待、线程封顶、回退可观测）；test_ac3_scope 30×3 + 6；test_recall 19（阴对=基线、标签隔离、人工上界、臂隔离、增益、分类别、分母完整）。
+268 = 153 + 96 + 19：test_rewrite 30×4 + 33（规则复现、生产路径、守时封顶、回退可观测）；test_ac3_scope 30×3 + 6；test_recall 19（阴对=基线、标签隔离、人工上界、臂隔离、增益、分母完整）。
