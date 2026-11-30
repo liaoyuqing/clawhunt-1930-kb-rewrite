@@ -16,7 +16,7 @@
 | §0 交付物④ | `tests/test_ac3_scope.py` | `tests/test_ac3_scope.py` | 一致 |
 | §0 交付物④ | `tests/test_recall.py` | `tests/test_recall.py` | 一致 |
 | §2 AC2 入口 | 夹具 `tests/fixtures/recall_compare.py` | `tests/fixtures/recall_compare.py` | 一致 |
-| §2 AC2 入口 | 夹具 `tests/fixtures/rule_answerer.py` | `tests/fixtures/rule_answerer.py` | 一致（不是 rule_rewriter.py） |
+| §2 AC2 入口 | 夹具 `tests/fixtures/rule_answerer.py` | `tests/fixtures/rule_answerer.py` | 一致（买方驳回所指的旧名已不存在，仓库内无该文件） |
 | §2 AC2 入口 | 夹具 `tests/fixtures/retrievers.py` | `tests/fixtures/retrievers.py` | 一致 |
 | §2 AC2 入口 | 夹具 `tests/fixtures/retriever_stub.py` | `tests/fixtures/retriever_stub.py` | 一致 |
 | §2 AC1 网关 | 桩 `tests/fixtures/gw_stub.py` | `tests/fixtures/gw_stub.py` | 一致 |
