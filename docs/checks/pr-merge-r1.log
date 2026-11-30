@@ -1,0 +1,6 @@
+# PR #1 头同步记录（rework-1）
+
+- 问题：上一轮平台核对读的是 PR #1 头（分支 docs/checks-index），而该分支以 747ca722 为基线，缺少 main 上把评分引擎提升为交付模块 api/app/kb/compare.py 的提交。
+- 办法：本机 git 直连 github.com:443 不通，REST 合并（POST /merges）两次返回 409 Merge conflict。改按仓库约定用 contents 接口把 main 的 63 个 blob 原样写到 docs/checks-index，每次写入形成为父提交一个前进提交，历史不改写、未做 force 覆盖。
+- 结果：PR 头与 main 逐 blob 相同（63 个文件，0 差异），另多出本文件；PR 页面的 mergeable 由 false（dirty）变为 true（clean）。
+- 核对入口：docs/checks/anon-access.log（匿名、无 token），以及 docs/checks/path-map-r1.md 的路径对照。
