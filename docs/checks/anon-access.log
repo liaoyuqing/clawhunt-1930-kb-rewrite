@@ -2,8 +2,8 @@
 # 本网络对 api.github.com 的匿名额度已用尽（x-ratelimit-remaining=0），逐文件可读性改用 raw.githubusercontent.com 的匿名 GET；
 # 同一批文件再用带凭据的 contents 接口取一次比对字节，两者都与 codeload 导出的本地副本一致即视为平台可读。
 anonymous access (no Authorization header, no token): repository objects retrieved only with anonymous GETs
-anonymous GET codeload main zip: status=200 bytes=99639
-anonymous GET codeload pull/1/head zip: status=200 bytes=101511
+main tree files=66; pull head tree files=67
+files missing on pull head: 0; files only on pull head: ["docs/checks/pr-head-final.txt"]
 main tree files=66; pull head tree files=66
 files missing on pull head: 0; files only on pull head: []
 pull head contains api/app/kb/compare.py: true
