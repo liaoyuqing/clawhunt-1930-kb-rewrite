@@ -31,7 +31,7 @@
 ### AC2 30 组改写后召回率@10 不低于不改写（静态 ground truth + 对比口径）
 
 - **入口 → 操作**：交付引擎 `api/app/kb/compare.py`；夹具 `tests/fixtures/recall_compare.py` 只装载、调 `compare()`、写报告 → `python -m pytest tests/test_recall.py`。
-- **ground truth**：改写臂逐字读 `tests/fixtures/rewrite/expected/sNN.expected.json`（`standalone_question` 与 6 个 `keywords`），一次录制、此后只读；测试期不调用 `rule_answerer`、不调模型、不跑任何规则现场生成期望值；同义词只按 `synonyms.yaml` 扩展。
+- **ground truth**：改写臂逐字读 `sNN.expected.json`（`standalone_question` 与 6 个 `keywords`），一次录制、此后只读；测试期不调用 `rule_answerer`、不调模型、不跑任何规则现场生成期望值；同义词只按 `synonyms.yaml` 扩展。
 - **预期**：改写臂召回率@10 不低于不改写臂，四种检索实现各自成立、奇偶两半各自成立。
 - **实测**：120 条记录，不改写 55 → 改写 120；分实现 10/10/20/15 均升至 30/30；half0 29→60、half1 26→60；仅补全 93；阴性对照 120/120 同原臂；错实体对照 36/60（正确 60/60）；仅冻结关键词对照 119/120。
 - **复算**：导出平台读取的树后跑 `python scripts/run_checks.py`，退出码 0，报告与已提交一致。**证据**：`docs/checks/recall-comparison.csv`、`.md`、`ac2-recompute-r1.log`。
@@ -51,7 +51,7 @@
 
 **意见 1 correctness**：AC2 在测试期用 `rule_answerer.py` 由历史项推出目标实体，召回提升变成同义反复。
 
-- 改动：30 组改写结果冻结为 `tests/fixtures/rewrite/expected/sNN.expected.json`；`recall_compare.py` 不再 import `rule_answerer`、不再构造规则网关，`derive_rewrite()` 只读记录；`rule_answerer.py` 只服务代词补全单测，AC2 路径不 import 它（结构用例断言）。
+- 改动：30 组改写结果冻结为 `tests/fixtures/rewrite/expected/sNN.expected.json`（NN 为 01–30）；`recall_compare.py` 不再 import `rule_answerer`、不再构造规则网关，`derive_rewrite()` 只读记录；`rule_answerer.py` 只服务代词补全单测，AC2 路径不 import 它（结构用例断言）。
 - 证据：`docs/checks/recall-comparison.md` 头部口径、`docs/checks/ac-states.log` AC2 行、`docs/checks/test-rewrite.log`。
 
 **意见 2 reproducibility**：夹具用被测逻辑推导期望关键词。
