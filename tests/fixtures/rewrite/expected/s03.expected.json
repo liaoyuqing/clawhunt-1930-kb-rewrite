@@ -1,0 +1,17 @@
+{
+  "id": "s03",
+  "category": "coreference",
+  "source": "recorded-v2-accepted",
+  "standalone_question": "洽谈室有投影吗",
+  "keywords": [
+    "洽谈室",
+    "会议室",
+    "会客室",
+    "洽谈间",
+    "投影"
+  ],
+  "model_keywords_superseded": [
+    "洽谈室",
+    "投影"
+  ]
+}

@@ -1,0 +1,22 @@
+{
+  "id": "s15",
+  "category": "coreference",
+  "source": "recorded-v2-accepted",
+  "standalone_question": "文档借阅要收费吗",
+  "keywords": [
+    "文档",
+    "资料",
+    "文件",
+    "借阅",
+    "收费",
+    "费用"
+  ],
+  "model_keywords_superseded": [
+    "文档",
+    "借阅",
+    "收费"
+  ],
+  "expanded_only": [
+    "价格"
+  ]
+}

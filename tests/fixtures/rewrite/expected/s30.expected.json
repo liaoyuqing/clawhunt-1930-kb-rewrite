@@ -1,0 +1,22 @@
+{
+  "id": "s30",
+  "category": "no_change",
+  "source": "recorded-v2-accepted",
+  "standalone_question": "知识库怎么检索文档",
+  "keywords": [
+    "知识库",
+    "资料库",
+    "文库",
+    "检索",
+    "文档",
+    "资料"
+  ],
+  "model_keywords_superseded": [
+    "知识库",
+    "检索",
+    "文档"
+  ],
+  "expanded_only": [
+    "文件"
+  ]
+}

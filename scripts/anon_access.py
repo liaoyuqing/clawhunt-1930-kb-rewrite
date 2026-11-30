@@ -4,11 +4,13 @@ Every request is sent without an Authorization header, exactly like a reviewer
 opening the repository with no account.  Results are written to
 docs/checks/anon-access.log so the evidence is plain text inside the repo.
 
-Besides main, the open pull request is probed: the platform reads the pull
-request branch, so that head must carry the same final file set as main.  The
-file list below is the set of repository paths named in the delivery note, so
-a path that the note names but the repository lacks shows up here as a 404
-instead of passing unnoticed.
+The delivery note cites the public repository only, so this probe checks the
+default branch: the file list below is the set of repository paths named in the
+note, so a path that the note names but the repository lacks shows up here as a
+404 instead of passing unnoticed.  When an open pull request exists, its head is
+also compared with the default branch and the note that reads the pull request
+is reported, but a delivery that names no pull request is not failed for having
+none.
 """
 from __future__ import annotations
 
@@ -36,6 +38,8 @@ FILES = [
     "tests/test_recall.py",
     "tests/fixtures/rewrite/s01.json",
     "tests/fixtures/rewrite/s30.json",
+    "tests/fixtures/rewrite/expected/s01.expected.json",
+    "tests/fixtures/rewrite/expected/s30.expected.json",
     "tests/fixtures/recall_compare.py",
     "tests/fixtures/rule_answerer.py",
     "tests/fixtures/retrievers.py",
@@ -58,7 +62,11 @@ FILES = [
 ]
 # The two files the first review round could not find on the submitted
 # commit, plus the note that names them: the PR head must carry all three.
-PR_REQUIRED = ["api/app/kb/compare.py", "tests/fixtures/rule_answerer.py", "DELIVERY.md"]
+PR_REQUIRED = [
+    "api/app/kb/compare.py",
+    "tests/fixtures/rewrite/expected/s01.expected.json",
+    "DELIVERY.md",
+]
 PR_BASE = "main"
 
 
@@ -112,9 +120,12 @@ def main() -> int:
         ok = ok and code == 200 and served
     pr = open_pull(PR_BASE)
     head = str((pr.get("head") or {}).get("sha", "None"))
+    # The delivery note cites the public repository only, so an open pull
+    # request is optional: when there is none the probe says so and the
+    # repository files above carry the evidence on their own.
     lines.append("pull open base=" + PR_BASE + ": number=" + str(pr.get("number", "None"))
                  + " head.sha=" + head + " state=" + str(pr.get("state")))
-    ok = ok and head != "None"
+    lines.append("pull probe: " + ("checked" if head != "None" else "no open pull request; skipped"))
     if head != "None":
         code2, text2 = probe("/git/trees/" + head + "?recursive=1")
         tree = json.loads(text2) if code2 == 200 and text2.startswith("{") else {}

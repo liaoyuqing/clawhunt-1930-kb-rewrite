@@ -39,6 +39,9 @@ DEFAULT_TIMEOUT_MS = 800
 # Maximum number of recent dialogue rounds fed to the prompt.
 RECENT_ROUNDS = 3
 
+# The schema caps the keyword list at 6; the contract keeps it as given.
+CONTRACT_MAX_KEYWORDS = 6
+
 _PROMPT_VERSION_RE = re.compile(r"^\s*prompt_version:\s*(\S+)\s*$", re.MULTILINE)
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -131,6 +134,23 @@ def load_synonyms(path: Union[str, Path] = DEFAULT_SYNONYMS_PATH) -> Dict[str, L
     return mapping
 
 
+def contract_keywords(keywords: Iterable[str]) -> List[str]:
+    """Keywords as the delivery contract carries them: at most 6, as given.
+
+    This is the array-level rule the gateway answer is validated against (the
+    schema caps keywords at 6).  It touches no model and no synonym table, so
+    the two parts of the typed answer kept by the contract - the standalone
+    question and these keywords - are exactly what a rewrite stores; the frozen
+    record under tests/fixtures/rewrite/expected/ holds that pair plus the
+    expanded list the retrievers are allowed to use.
+    """
+    out: List[str] = []
+    for keyword in keywords:
+        if keyword not in out:
+            out.append(keyword)
+    return out[:CONTRACT_MAX_KEYWORDS]
+
+
 def expand_keywords(
     keywords: Iterable[str], synonyms: Mapping[str, Sequence[str]], limit: int = 8
 ) -> List[str]:
@@ -214,91 +234,90 @@ def _elapsed_ms(start: float) -> int:
 
 # A gateway call must never block the request path, but an upstream that never
 # answers cannot be abandoned for free: the worker inside the gateway keeps that
-# call's prompt alive.  The pool is therefore fixed:
+# call's prompt alive until it returns.
 #
-#  * WORKER_COUNT long-lived worker threads are started once and reused, so a
-#    call never creates a thread and a burst costs no thread churn;
-#  * _INFLIGHT holds one permit per worker.  The caller takes it, the worker
-#    gives it back only when the gateway really returns, so the number of busy
-#    workers is exactly the number of held permits.  When every permit is held
-#    by a call that already missed its deadline, new calls are refused and fall
-#    back instead of piling up behind an upstream that has stopped answering.
+# Each call therefore owns everything it needs: one worker thread created for it,
+# its own deadline, its own result box, its own JobState record and its own lock.
+# There is no process-wide semaphore and no process-wide counter, so one job can
+# neither starve another nor book another job's timeout.  What still bounds the
+# cost is the pool: while WORKER_COUNT calls are stuck, new calls are refused at
+# once and fall back, instead of queueing behind an upstream that stopped answering.
 WORKER_COUNT = 8
-MAX_INFLIGHT = WORKER_COUNT
 
-# Busy workers still inside the gateway after their caller gave up.
-GRAVEYARD_LIMIT = WORKER_COUNT
-
-# Under load a caller may briefly wait for a free worker, but only within a small
-# fixed slice so the wait can never eat the whole deadline.
-SLOT_WAIT_MS = 50
-
-_INFLIGHT = threading.BoundedSemaphore(WORKER_COUNT)
-_JOBS: "queue.Queue" = queue.Queue()
-_LOCK = threading.Lock()
-_STUCK = 0
-_POOL_STARTED = False
+_REAPER = threading.Lock()
+_LIVE = 0
 
 
-class _Job:
-    """One gateway call handed to a pool worker."""
+class JobState:
+    """One gateway call.  Owned by exactly one caller thread and one worker."""
 
-    __slots__ = ("gateway", "prompt", "timeout_ms", "box", "done", "abandoned", "counted")
+    __slots__ = (
+        "prompt", "timeout_ms", "gateway", "result", "error", "event",
+        "lock", "state", "abandoned_ms", "counted", "retired", "reserved",
+    )
 
-    def __init__(self, gateway: Any, prompt: str, timeout_ms: int) -> None:
-        self.gateway = gateway
+    def __init__(self, prompt: str, timeout_ms: int, gateway: Any) -> None:
         self.prompt = prompt
         self.timeout_ms = timeout_ms
-        # The worker only ever writes this box and the caller only reads it once
-        # done is set, so no field can be observed half-written.
-        self.box: "queue.Queue" = queue.Queue(maxsize=1)
-        self.done = threading.Event()
-        self.abandoned = False
+        self.gateway = gateway
+        # The worker writes result/error, then sets event; the caller reads them
+        # only after event is set, so neither can be seen half-written.
+        self.event = threading.Event()
+        self.result: Optional[str] = None
+        self.error: Optional[BaseException] = None
+        # Guards the four bookkeeping fields of THIS job, and nothing else.
+        self.lock = threading.Lock()
+        self.state = "queued"
+        self.abandoned_ms: Optional[int] = None
         self.counted = False
+        self.retired = False
+        # Set under the pool lock when this job takes its capacity unit.
+        self.reserved = False
+
+    def snapshot(self) -> Dict[str, Any]:
+        with self.lock:
+            return {
+                "state": self.state,
+                "abandoned_ms": self.abandoned_ms,
+                "counted": self.counted,
+                "timeout_ms": self.timeout_ms,
+                "finished": self.event.is_set(),
+            }
 
 
-def _worker_loop() -> None:
-    """Long-lived worker: serve one job at a time until the pool is torn down."""
-    global _STUCK
-    while True:
-        job = _JOBS.get()
-        if job is None:  # shutdown sentinel
-            return
-        with _LOCK:
-            # The caller already gave up while this job sat in the queue: running
-            # it would burn a gateway call nobody waits for, so drop it here.
-            skip = job.abandoned
+def _run_job(job: JobState) -> None:
+    """Worker side: answer this job, then give its capacity back."""
+    global _LIVE
+    try:
+        with job.lock:
+            skip = job.state == "abandoned"
+            if not skip:
+                job.state = "running"
         if not skip:
             try:
-                job.box.put_nowait(
-                    ("value", job.gateway.complete(job.prompt, timeout_ms=job.timeout_ms))
-                )
-            except BaseException as exc:  # re-raised on the caller thread
-                job.box.put_nowait(("error", exc))
-        # The worker gives the permit back, not the caller, and only now: a hung
-        # call keeps its worker counted as busy for as long as it is stuck.
-        with _LOCK:
-            if job.counted and job.abandoned:
-                _STUCK = max(0, _STUCK - 1)
-        _INFLIGHT.release()
-        job.done.set()
-
-
-def _ensure_pool() -> None:
-    """Start the fixed pool exactly once for the process."""
-    global _POOL_STARTED
-    with _LOCK:
-        if _POOL_STARTED:
-            return
-        for _ in range(WORKER_COUNT):
-            threading.Thread(target=_worker_loop, name="kb-rewrite-gw", daemon=True).start()
-        _POOL_STARTED = True
+                job.result = job.gateway.complete(job.prompt, timeout_ms=job.timeout_ms)
+            except BaseException as exc:  # re-raised on the caller's thread
+                job.error = exc
+    finally:
+        with job.lock:
+            if job.state in ("queued", "running"):
+                job.state = "finished"
+            # Only a job that booked a unit may retire one, and only once: the
+            # flag is read and cleared under the job's own lock, so the same unit
+            # can never be booked twice.
+            retire = job.reserved and not job.retired
+            job.retired = True
+        job.event.set()
+        # Capacity is returned only now: a stuck call counts as busy until it ends.
+        if retire:
+            with _REAPER:
+                _LIVE -= 1
 
 
 def prune_hung() -> int:
-    """Busy workers whose caller already gave up (for metrics and tests)."""
-    with _LOCK:
-        return _STUCK
+    """Live capacity, i.e. workers still inside a gateway call (metrics/tests)."""
+    with _REAPER:
+        return _LIVE
 
 
 def abandoned() -> int:
@@ -307,43 +326,45 @@ def abandoned() -> int:
 
 
 def call_with_deadline(gateway: Any, prompt: str, timeout_ms: int) -> str:
-    """Run the gateway call on a pooled worker and wait with a deadline.
+    """Run one gateway call on its own worker, under its own deadline.
 
-    The gateway is given its own timeout_ms as a courtesy, but this local wait is
-    what actually enforces the deadline: the call cannot block the request path,
-    whatever the gateway does.  A caller at most waits SLOT_WAIT_MS for a free
-    worker and then refuses, so load causes a bounded delay rather than dropping
-    every call the moment the pool is busy.  If every worker is stuck in the
-    gateway the call is refused immediately and falls back.
+    The gateway gets its own timeout_ms as a courtesy, but this local wait is what
+    enforces the deadline: the call cannot block the request path, whatever the
+    gateway does.  When every worker is busy the call is refused at once, before
+    any capacity is taken.  Deadline, result box and abandoned mark all belong to
+    this job alone.
     """
-    global _STUCK
-    _ensure_pool()
-    if not _INFLIGHT.acquire(timeout=min(timeout_ms, SLOT_WAIT_MS) / 1000.0):
-        raise GatewayTimeout("gateway workers are all stuck in the gateway")
-    job = _Job(gateway, prompt, timeout_ms)
-    _JOBS.put(job)
-    deadline = time.monotonic() + timeout_ms / 1000.0
-    finished = job.done.wait(max(0.0, deadline - time.monotonic()))
+    global _LIVE
+    with _REAPER:
+        if _LIVE >= WORKER_COUNT:
+            raise GatewayTimeout("all " + str(WORKER_COUNT) + " gateway workers are busy")
+        job = JobState(prompt, timeout_ms, gateway)
+        # The reservation is booked against this job at the same instant it is
+        # taken, under the pool lock, so a refused call books nothing and no
+        # other call can ever retire this unit.
+        job.reserved = True
+        _LIVE += 1
+    threading.Thread(target=_run_job, args=(job,), name="kb-rewrite-gw", daemon=True).start()
+    finished = job.event.wait(timeout_ms / 1000.0)
     if not finished:
-        # Mark the call abandoned unless its result arrived in the same instant,
-        # so the worker either decrements the count or this call uses the result.
-        with _LOCK:
-            if job.done.is_set():
-                finished = True
-            else:
-                job.abandoned = True
+        with job.lock:
+            # The worker may have finished in the same instant; only a job still
+            # unfinished here is booked abandoned, once, by its own caller.
+            if not job.event.is_set():
+                job.state = "abandoned"
                 job.counted = True
-                _STUCK += 1
+                job.abandoned_ms = timeout_ms
+        finished = job.event.is_set()
     if not finished:
         raise GatewayTimeout("gateway exceeded " + str(timeout_ms) + " ms")
-    kind, payload = job.box.get_nowait()
-    if kind == "error":
-        raise payload
-    return payload
+    if job.error is not None:
+        raise job.error
+    return job.result or ""
 
 def in_flight() -> int:
-    """Number of gateway workers currently busy (for metrics and tests)."""
-    return WORKER_COUNT - _INFLIGHT._value
+    """Gateway calls currently live: one worker per call (metrics and tests)."""
+    with _REAPER:
+        return _LIVE
 
 
 def fallback_counts() -> Dict[str, int]:

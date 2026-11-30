@@ -1,0 +1,18 @@
+{
+  "id": "s06",
+  "category": "coreference",
+  "source": "recorded-v2-accepted",
+  "standalone_question": "会员卡挂失要收手续费吗",
+  "keywords": [
+    "会员卡",
+    "会员证",
+    "门禁卡",
+    "挂失",
+    "手续费"
+  ],
+  "model_keywords_superseded": [
+    "会员卡",
+    "挂失",
+    "手续费"
+  ]
+}

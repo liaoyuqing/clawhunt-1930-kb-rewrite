@@ -1,0 +1,16 @@
+{
+  "id": "s07",
+  "category": "coreference",
+  "source": "recorded-v2-accepted",
+  "standalone_question": "前台周末有人吗",
+  "keywords": [
+    "前台",
+    "接待台",
+    "服务台",
+    "周末"
+  ],
+  "model_keywords_superseded": [
+    "前台",
+    "周末"
+  ]
+}

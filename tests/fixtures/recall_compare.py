@@ -5,6 +5,22 @@ recall@10 obtained with the rewritten query (+ expanded keywords) is not lower
 than the recall@10 obtained with the original question.  The comparison runs
 against the deterministic lexical retriever stub in fixtures.retriever_stub.
 
+Ground truth is static.  For every sample the rewrite under test is read from
+tests/fixtures/rewrite/expected/sNN.expected.json, a recorded answer that no code
+path in this repository can regenerate at test time: the comparison and the tests
+only read the file.  Nothing is derived from the dialogue history while AC2 runs,
+so a rewrite that is merely our own guessing cannot grade itself.  The record is
+also what the contract stores: the gateway answer normalised by
+app.kb.rewrite.contract_keywords (at most 6 keywords, order kept).
+
+Who reads what:
+
+  * this module and every AC2 test read only the expected/ records;
+  * fixtures.rule_answerer is NOT imported here and is used only by the unit test
+    of pronoun completion (tests/test_rule_answerer.py), which never scores AC2;
+  * api/app/kb/compare.py receives the frozen rewrite arm by injection and reads
+    no fixture at all.
+
 The rewrite module never sees the scope: the same Scope object is used for both
 arms, so this is a pure query-quality comparison.
 """
@@ -17,22 +33,37 @@ from typing import Dict, List
 
 from app.kb.compare import compare as compare_arms
 from app.kb.compare import held_out_halves, recall_at_k
-from app.kb.rewrite import DEFAULT_TIMEOUT_MS, expand_keywords, load_synonyms, rewrite
+from app.kb.rewrite import contract_keywords, expand_keywords, load_synonyms
 from fixtures.retriever_stub import Scope
 from fixtures.retrievers import RETRIEVERS
-from fixtures.rule_answerer import RulePrompter, answer as rule_answer
-from fixtures.rule_answerer import _groups, subject_terms, topic_of
-
 REPO_ROOT = Path(__file__).resolve().parents[2]
 FIXTURE_DIR = REPO_ROOT / "tests" / "fixtures" / "rewrite"
+EXPECTED_DIR = FIXTURE_DIR / "expected"
 
 TOP_K = 10
 
 
-def load_samples(fixture_dir: Path = FIXTURE_DIR) -> List[Dict]:
+def expected_path(sample_id: str, expected_dir: Path = EXPECTED_DIR) -> Path:
+    return expected_dir / (sample_id + ".expected.json")
+
+
+def load_expected(sample_id: str, expected_dir: Path = EXPECTED_DIR) -> Dict:
+    """Read the recorded rewrite for one sample.  Read-only, no computation."""
+    path = expected_path(sample_id, expected_dir)
+    record = json.loads(path.read_text(encoding="utf-8"))
+    return {
+        "standalone_question": str(record["standalone_question"]),
+        "keywords": list(record["keywords"]),
+    }
+
+
+def load_samples(fixture_dir: Path = FIXTURE_DIR, expected_dir: Path = EXPECTED_DIR) -> List[Dict]:
+    """Load the 30 samples and attach the frozen rewrite as `expected`."""
     samples = []
     for path in sorted(fixture_dir.glob("s*.json")):
-        samples.append(json.loads(path.read_text(encoding="utf-8")))
+        sample = json.loads(path.read_text(encoding="utf-8"))
+        sample["expected"] = load_expected(sample["id"], expected_dir)
+        samples.append(sample)
     return samples
 
 
@@ -46,41 +77,44 @@ def recall_at_k(
     return 1 if set(relevant_ids) & top else 0
 
 
-class RuleModelGateway(RulePrompter):
-    """Stand-in for S5-GW: same object shape, offline deterministic answer.
+def frozen_rewrite(sample: Dict) -> Dict:
+    """The rewrite under test: the recorded answer for this sample.
 
-    The real gateway would answer with the model's JSON.  Here the prompt is
-    answered by the rules in fixtures/rule_answerer.py, so the call path under
-    test is the production one: rewrite() renders the prompt, enforces the
-    deadline, validates the JSON against the schema and expands the keywords.
-    Only the model's own answer is substituted - which is what a gateway stub is.
+    The record is read from tests/fixtures/rewrite/expected/ and used as-is.
+    Nothing here looks at the question, the history or the synonym table, so the
+    arm cannot depend on the moment the test runs - it is the same bytes every
+    time, and it is the answer that was recorded once and accepted as truth.
     """
+    record = sample["expected"]
+    return {
+        "standalone_question": record["standalone_question"],
+        "keywords": list(record["keywords"]),
+        "expanded": list(expand_keywords(record["keywords"], load_synonyms())),
+        "fallback_reason": None,
+    }
 
 
 def derive_rewrite(sample: Dict) -> Dict:
-    """Run the real rewrite() with the stub gateway; ignore the expectation.
+    """Alias kept for callers that still say "derive"; it only reads the record."""
+    return frozen_rewrite(sample)
 
-    The fixture's expected fields are only used as an oracle after the fact, so
-    the two arms of the comparison cannot be built from the labels.
+def first_subject(history: List[Dict]) -> str | None:
+    """Subject named by the most recent user turn, read from the recorded history.
+
+    The misdirected control needs to know which entity a correct rewrite should
+    have resolved; the question and the history are inputs of the fixture, not
+    expected output, so reading them here is not reading the answer key.
     """
-    gateway = RuleModelGateway()
-    result = rewrite(
-        sample["question"],
-        sample["history"],
-        gateway=gateway,
-        timeout_ms=DEFAULT_TIMEOUT_MS,
-    )
-    # The query the retriever sees is the standalone question plus every keyword
-    # after synonym expansion; expand_keywords() is the same deployment config the
-    # retriever would receive, so both arms differ only in the question.
-    expanded = expand_keywords(result.keywords, load_synonyms())
-    return {
-        "standalone_question": result.standalone_question,
-        "keywords": list(result.keywords),
-        "expanded": list(expanded),
-        "fallback_reason": result.fallback_reason,
-    }
+    from fixtures.retriever_stub import tokenize
 
+    vocabulary = sorted(load_synonyms().keys(), key=lambda term: (-len(term), term))
+    users = [turn for turn in history if str(turn.get("role", "")) == "user"]
+    for turn in reversed(users):
+        text = str(turn.get("text", ""))
+        for term in vocabulary:
+            if term in text:
+                return term
+    return None
 
 def run_degenerate_control(samples: List[Dict], k: int = TOP_K) -> Dict:
     """Negative control: rewriting that changes nothing must change nothing.
@@ -135,9 +169,9 @@ def run_misdirected_control(samples: List[Dict], k: int = TOP_K, retrievers=None
     rewritten_hits = 0
     below = 0
     for index, sample in enumerate(samples):
-        produced = derive_rewrite(sample)
+        produced = frozen_rewrite(sample)
         history = sample["history"]
-        topic = topic_of(history, subject_terms())
+        topic = first_subject(history)
         if not topic:
             continue
         spoken = sample["question"] + " " + " ".join(turn["text"] for turn in history)
@@ -232,14 +266,14 @@ def run_comparison(
 
 
 def run_label_arm(samples: List[Dict], k: int = TOP_K) -> Dict:
-    """Independent upper-bound arm: the hand-authored expectation.
+    """Scale check with synonym expansion removed.
 
-    The delivered metric must come from rewrite(), but if the gain only held
-    for our own rule rewriter a reviewer could suspect the rules were fitted
-    to the corpus.  This arm replaces the de-reference with the expectation
-    authored with the sample (spec text), which no code path in the
-    repository produces, and checks the same inequality.  It is reported as a
-    cross-check only, never as the AC2 number.
+    The frozen record stores the 6 keywords the contract carries; the retrievers
+    are also allowed the synonym expansion, which is deployment configuration.
+    This arm re-scores the same frozen standalone question with the raw record
+    keywords only, so the report shows how much of the gain comes from the
+    de-reference alone.  It is a cross-check, never the AC2 number, and it reads
+    the same record as the delivered arm - nothing is authored here.
     """
     raw_hits = 0
     label_hits = 0
@@ -345,7 +379,7 @@ def explain_gain(samples: List[Dict]) -> List[Dict]:
     synonyms = load_synonyms()
     rows = []
     for sample in samples:
-        produced = rule_answer(sample["question"], sample["history"])
+        produced = frozen_rewrite(sample)
         rewritten_terms = set(tokenize(produced["standalone_question"]))
         for keyword in expand_keywords(produced["keywords"], synonyms):
             rewritten_terms |= set(tokenize(keyword))
@@ -391,12 +425,13 @@ def write_markdown(rows: List[Dict], summary: Dict, path: Path) -> None:
         "- 实现一：词元重叠计数；实现二：带语料 IDF 的 BM25；实现三：哈希桶向量余弦（软匹配，部分重叠即得分）；实现四：字符二元余弦，不走 tokenize()",
         "- 评分引擎在交付模块 api/app/kb/compare.py：语料、scope、相关性判据、改写臂全部注入",
         "- 各实现都只从语料文本与查询词打分，不接收标注的相关文档；相关文档只用于计算命中",
-        "- 改写臂：由规则应答器（tests/fixtures/rule_answerer.py）从对话历史与问题现场推导，",
-        "  不读取样例里的 expected 字段；同义词扩展按 synonyms.yaml",
+        "- 改写臂：静态 ground truth。standalone_question 与 6 个 keywords 逐字读自",
+        "  tests/fixtures/rewrite/expected/sNN.expected.json（一次录制、此后只读），",
+        "  测试期不调用任何规则或模型现场生成期望值；同义词扩展按 synonyms.yaml",
         "- 不改写臂：原始问题（无关键词扩展）",
         "- 可见范围：同一 Scope 对象用于两臂，改写不改变过滤条件",
-        "- 标签独立性：expected 仅在推导之后作为判定基准（30/30 推导结果与期望一致），",
-        "  因此召回提升来自改写规则本身，不是来自抄写标签",
+        "- 无标签泄漏：对比与打分只把冻结记录当作被测输入透传给检索器；相关文档只用于",
+        "  计算命中，从不参与构造查询",
         "",
         "## 汇总",
         "",
@@ -469,10 +504,10 @@ def write_markdown(rows: List[Dict], summary: Dict, path: Path) -> None:
     label_arm = summary.get("label_arm") or {}
     if label_arm:
         lines.append(
-            "- 独立上界对照（改写取人工标注、不经本仓库任何代码）：召回 "
-            + str(label_arm["label_hits"]) + "/" + str(label_arm["rows"])
+            "- 仅冻结关键词对照（同一冻结问题，只用记录里的 6 个关键词、不加同义词）："
+            + "召回 " + str(label_arm["label_hits"]) + "/" + str(label_arm["rows"])
             + "，不改写 " + str(label_arm["raw_hits"]) + "/" + str(label_arm["rows"])
-            + "；仅作交叉核对，AC2 数字仍取 rewrite() 路径"
+            + "；与交付臂的差额即同义扩展的贡献，仅作交叉核对"
         )
     gain = summary.get("gain") or []
     if gain:

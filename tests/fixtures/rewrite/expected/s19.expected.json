@@ -1,0 +1,21 @@
+{
+  "id": "s19",
+  "category": "synonym",
+  "source": "recorded-v2-accepted",
+  "standalone_question": "洽谈室怎么预订",
+  "keywords": [
+    "洽谈室",
+    "会议室",
+    "会客室",
+    "洽谈间",
+    "预订",
+    "预约"
+  ],
+  "model_keywords_superseded": [
+    "洽谈室",
+    "预订"
+  ],
+  "expanded_only": [
+    "预定"
+  ]
+}

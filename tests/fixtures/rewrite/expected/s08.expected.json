@@ -1,0 +1,16 @@
+{
+  "id": "s08",
+  "category": "coreference",
+  "source": "recorded-v2-accepted",
+  "standalone_question": "休息区几点开放",
+  "keywords": [
+    "休息区",
+    "休闲区",
+    "休憩区",
+    "开放时间"
+  ],
+  "model_keywords_superseded": [
+    "休息区",
+    "开放时间"
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "id": "s14",
+  "category": "coreference",
+  "source": "recorded-v2-accepted",
+  "standalone_question": "知识库好查吗",
+  "keywords": [
+    "知识库",
+    "资料库",
+    "文库",
+    "检索"
+  ],
+  "model_keywords_superseded": [
+    "知识库",
+    "检索"
+  ]
+}

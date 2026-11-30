@@ -1,0 +1,16 @@
+{
+  "id": "s13",
+  "category": "coreference",
+  "source": "recorded-v2-accepted",
+  "standalone_question": "公告栏更新及时吗",
+  "keywords": [
+    "公告栏",
+    "公告板",
+    "公示栏",
+    "更新"
+  ],
+  "model_keywords_superseded": [
+    "公告栏",
+    "更新"
+  ]
+}

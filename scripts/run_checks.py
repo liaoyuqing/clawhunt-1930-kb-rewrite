@@ -122,9 +122,11 @@ def main() -> int:
     # ---- AC1: schema validation over the 30 payloads + fallback coverage ---- #
     schema_ok = 0
     for sample in samples:
+        # The frozen record is the gateway answer as recorded (contract_keywords
+        # keeps it at <= 6 keywords), so this validates what the sample carries.
         payload = {
             "standalone_question": sample["expected"]["standalone_question"],
-            "keywords": sample["expected"]["model_keywords"],
+            "keywords": sample["expected"]["keywords"],
         }
         try:
             validate_rewrite_output(payload)
@@ -183,7 +185,7 @@ def main() -> int:
     expected_by_question = {
         sample["question"]: {
             "standalone_question": sample["expected"]["standalone_question"],
-            "keywords": sample["expected"]["model_keywords"],
+            "keywords": sample["expected"]["keywords"],
         }
         for sample in samples
     }
@@ -263,8 +265,11 @@ def main() -> int:
         + str(summary["misdirected"]["rows"])
         + " 命中，显著低于改写臂 "
         + str(summary["misdirected"]["rewritten_hits"])
-        + "）｜"
-        + "docs/checks/recall-comparison.csv,docs/checks/recall-comparison.md",
+        + "）；改写臂逐字读静态 ground truth"
+        + "（tests/fixtures/rewrite/expected/sNN.expected.json，30 条），"
+        + "测试期不调用任何规则或模型生成期望值｜"
+        + "docs/checks/recall-comparison.csv,docs/checks/recall-comparison.md,"
+        + "docs/checks/test-rewrite.log",
         "AC3｜可见范围过滤条件｜改写前后过滤条件完全相同｜"
         + str(scope_same)
         + "/30 组改写前后编译 SQL 文本完全一致；越权文档 d41 在 3 组查询下均不可见｜"

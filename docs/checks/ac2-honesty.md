@@ -1,22 +1,23 @@
-# 召回对比报告 · rework-1 复算与打磨
+# 召回对比报告 · 复算与口径说明（第 3 轮更新）
 
-本文件是 rework-1 对 AC2 证据链的逐项回查记录，不含新测得的召回数字；
+本文件是对 AC2 证据链的逐项回查记录，不含新测得的召回数字；
 所有召回数字来自 `docs/checks/recall-comparison.md` 与 `.csv`，由 `python scripts/run_checks.py` 现算写出。
 
 ## 1. 评分引擎是交付模块，不是测试夹具
 
-- 引擎：`api/app/kb/compare.py`（218 行）。导出 `compare()`、`held_out_halves()`、`recall_at_k()`、
+- 引擎：`api/app/kb/compare.py`。导出 `compare()`、`held_out_halves()`、`recall_at_k()`、
   `render_markdown()`、`comparison_module_path()`。语料、scope、相关性判据、改写臂全部注入，
   代码不 import 任何 `tests/` 下的模块，也不读样例里的 `expected`。
-- 夹具：`tests/fixtures/recall_compare.py` 只做装载样例、调用 `from app.kb.compare import compare`、写 CSV/MD，
-  自身不算分。
+- 夹具：`tests/fixtures/recall_compare.py` 只做装载样例与冻结记录、调用 `from app.kb.compare import compare`、写 CSV/MD，
+  自身不算分；它不 import `fixtures.rule_answerer`，改写臂逐字读
+  `tests/fixtures/rewrite/expected/sNN.expected.json`（30 条，一次录制、此后只读）。
 - 单测：`tests/test_recall.py::test_comparison_engine_is_a_delivered_module_with_injection_points` 断言
   `compare()` 的注入参数齐全、`rewrite_of` 为 keyword-only、`comparison_module_path()` 以 `api/app/kb/compare.py` 结尾；
   `test_held_out_halves_each_pass_on_their_own` 直接 import `app.kb.compare.compare` 复算。
 
-## 2. 干净克隆复算
+## 2. 干净树复算
 
-两次独立 `git clone`（不含本地工作树），在克隆内执行 `python scripts/run_checks.py` 与全量 `pytest`，
+在从默认分支导出的无 `.git` 树里执行 `python scripts/run_checks.py` 与全量 `pytest`（第 3 轮为 282 passed、退出码 0），
 汇总与 `docs/checks/recall-comparison.md` 一致：30 组样例 × 4 个检索实现 = 120 条，
 不改写 55/120（0.4583），改写 120/120（1.0），120/120 条不低于；
 奇偶两半 half0 29→60、half1 26→60。原始输出见 `docs/checks/ac2-recompute-r1.log`。
@@ -33,7 +34,7 @@ AC2 的判据是「30 组样例上改写后的检索召回率@10 不低于不改
 - 证据里的阴性对照与错实体对照说明的是「分臂构造没作弊」：阴性对照 120/120 排名与原臂相同、召回同为 55/120；
   错实体对照 36/60 低于正确实体 60/60。它们证明对比测的是改写结果本身，但不证明真实召回增益。
 
-这属于**设计局限**，本轮按返修意见（改写模块本身无需重写、只要求证据链可复算）不做重构，
+这属于**设计局限**，第 3 轮按买方意见只把「测试期由规则现场推导期望值」改成静态 ground truth，未重构语料，
 也不把数字说成真实业务增益；`docs/checks/recall-comparison.md` 顶部保留口径说明。
 
 ## 4. 可改进项（给出做法，不在本轮实施）

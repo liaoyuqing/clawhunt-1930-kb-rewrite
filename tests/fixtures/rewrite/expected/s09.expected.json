@@ -1,0 +1,16 @@
+{
+  "id": "s09",
+  "category": "coreference",
+  "source": "recorded-v2-accepted",
+  "standalone_question": "餐厅营业到几点",
+  "keywords": [
+    "餐厅",
+    "食堂",
+    "餐饮区",
+    "营业时间"
+  ],
+  "model_keywords_superseded": [
+    "餐厅",
+    "营业时间"
+  ]
+}

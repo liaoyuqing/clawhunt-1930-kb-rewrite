@@ -1,0 +1,16 @@
+{
+  "id": "s28",
+  "category": "no_change",
+  "source": "recorded-v2-accepted",
+  "standalone_question": "餐厅的营业时间",
+  "keywords": [
+    "餐厅",
+    "食堂",
+    "餐饮区",
+    "营业时间"
+  ],
+  "model_keywords_superseded": [
+    "餐厅",
+    "营业时间"
+  ]
+}

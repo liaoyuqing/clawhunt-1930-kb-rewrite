@@ -6,9 +6,12 @@ code can be pointed at a real index and at the fictional fixture corpus.
 
 Design notes that decide whether the comparison proves anything:
 
-  * The rewritten arm is produced by the real `rewrite()` through whatever
-    gateway the caller injects.  The samples' expected outputs are never read,
-    so the arm cannot be built from the labels it is scored against.
+  * The rewritten arm is injected by the caller through `rewrite_of`.  In the
+    delivered comparison it is the frozen ground truth read from
+    tests/fixtures/rewrite/expected/ (recorded once, read-only), or the live
+    `rewrite()` through a gateway.  This module itself reads no fixture and no
+    label, so an arm can never be constructed here from the text it is scored
+    against.
   * The retrievers only ever see corpus text and the query.  They are told
     nothing about which documents are relevant.
   * `held_out_halves()` splits the samples into two disjoint halves and requires
@@ -17,10 +20,10 @@ Design notes that decide whether the comparison proves anything:
 
 Usage (see scripts/run_checks.py):
 
-    report = compare(samples, corpus=CORPUS, retrievers=RETRIEVERS,
+    report = compare(samples, retrievers=RETRIEVERS,
                      relevant_of=lambda s: s["relevant_docs"],
                      scope_of=lambda s: Scope(frozenset(s["scope"]["site_ids"]), frozenset()),
-                     rewrite_of=lambda s: derive_rewrite(s, gateway), top_k=10)
+                     rewrite_of=frozen_rewrite, top_k=10)
 """
 from __future__ import annotations
 

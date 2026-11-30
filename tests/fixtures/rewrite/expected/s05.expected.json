@@ -1,0 +1,23 @@
+{
+  "id": "s05",
+  "category": "coreference",
+  "source": "recorded-v2-accepted",
+  "standalone_question": "座位要押金吗",
+  "keywords": [
+    "座位",
+    "工位",
+    "席位",
+    "办公位",
+    "押金",
+    "预约"
+  ],
+  "model_keywords_superseded": [
+    "座位",
+    "押金",
+    "预约"
+  ],
+  "expanded_only": [
+    "预订",
+    "预定"
+  ]
+}

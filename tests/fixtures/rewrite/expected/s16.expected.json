@@ -1,0 +1,21 @@
+{
+  "id": "s16",
+  "category": "synonym",
+  "source": "recorded-v2-accepted",
+  "standalone_question": "工位怎么预约",
+  "keywords": [
+    "工位",
+    "座位",
+    "席位",
+    "办公位",
+    "预约",
+    "预订"
+  ],
+  "model_keywords_superseded": [
+    "工位",
+    "预约"
+  ],
+  "expanded_only": [
+    "预定"
+  ]
+}

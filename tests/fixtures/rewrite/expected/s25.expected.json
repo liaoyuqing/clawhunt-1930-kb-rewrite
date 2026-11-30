@@ -1,0 +1,23 @@
+{
+  "id": "s25",
+  "category": "synonym",
+  "source": "recorded-v2-accepted",
+  "standalone_question": "会议室要提前多久预约",
+  "keywords": [
+    "会议室",
+    "洽谈室",
+    "会客室",
+    "洽谈间",
+    "提前",
+    "预约"
+  ],
+  "model_keywords_superseded": [
+    "会议室",
+    "提前",
+    "预约"
+  ],
+  "expanded_only": [
+    "预订",
+    "预定"
+  ]
+}

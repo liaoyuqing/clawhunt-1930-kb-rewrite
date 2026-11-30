@@ -1,0 +1,22 @@
+{
+  "id": "s12",
+  "category": "coreference",
+  "source": "recorded-v2-accepted",
+  "standalone_question": "车位要收费吗",
+  "keywords": [
+    "车位",
+    "停车位",
+    "停车区",
+    "收费",
+    "费用",
+    "价格"
+  ],
+  "model_keywords_superseded": [
+    "车位",
+    "收费",
+    "申请"
+  ],
+  "expanded_only": [
+    "申请"
+  ]
+}

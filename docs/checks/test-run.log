@@ -1,38 +1,37 @@
-# 干净树上的全量测试（rework-1）
+# 全量测试与证据复算（第 3 轮返修，工作树 clean-r6）
 
-获取方式：git 直连 github.com:443 在本机不通，按 skill `references/04-delivery.md` 的 REST 兜底办法，
-用 GitHub Git Data API 的 `git/trees/{sha}?recursive=1` 与 `git/blobs/{sha}` 把平台读取的 main 树逐 blob 导出到空目录
-（导出目录不含 `.git`，等于干净检出），再在该目录执行下列命令。导出清单见 `docs/checks/ac2-recompute-r1.log`。
+工作树：E:\AI接单\Clawhunt-2\delivery\work\1930\clean-r6，来源为平台可读的默认分支 main 导出的树（Git Data API 逐 blob 导出，导出目录不含 .git，等同干净检出）。
 
-## 环境
+## 环境（本机实测）
 
-- Python 3.11.9、pytest 8.3.4（`python -V`、`python -m pytest --version` 实测）
-- 依赖版本与 `requirements.txt` 一致：pydantic 2.9.2、jsonschema 4.23.0、sqlalchemy 2.0.36
+- Python 3.11.9
+- pytest 8.3.4
+- pydantic 2.9.2、jsonschema 4.23.0、sqlalchemy 2.0.36（与 requirements.txt 一致）
 
-## 第 1 次（main = 324bd9a 树，63 个 blob）
+## 第 1 次：默认分支工作树全量
 
 ```
-命令: python -m pytest tests -q --no-header -p no:cacheprovider
-结果: 281 passed in 35.01s
+命令: python -m pytest -q --no-header -p no:cacheprovider
+结果: 282 passed in 14.46s
 退出码: 0
 ```
 
-## 第 2 次（同一导出目录，重新导出后复跑）
+分模块（--collect-only 实测）：tests/test_rewrite.py 159、tests/test_ac3_scope.py 99、tests/test_recall.py 24，合计 282。
+
+## 第 2 次：证据脚本
 
 ```
-命令: python -m pytest tests -q --no-header -p no:cacheprovider
-结果: 281 passed in 32.58s
+命令: python scripts/run_checks.py
 退出码: 0
+子进程退出码: tests/test_rewrite.py=0 tests/test_ac3_scope.py=0 tests/test_recall.py=0
+summary: rows=120 raw_hits=55 standalone_hits=93 rewritten_hits=120 not_lower_count=120 pass=true
+per_retriever: overlap 10->30, bm25 10->30, chargram 15->30, hashvec 20->30
+misdirected: 36/60   label_arm: 119/120   per_half: 60/29 与 60/26 均 passed
+docs/checks 下 recall-comparison.md/.csv、ac-states.log、test-*.log、scope-invariance.log、pytest-exitcodes.txt 同步重写
+匿名复核: skipped（本机匿名 GitHub API 额度用尽，退出码 3，已提交日志不被覆盖）
 ```
 
-两次均为 281 通过、0 失败；分模块计数：`tests/test_rewrite.py` 158、`tests/test_ac3_scope.py` 99、`tests/test_recall.py` 24。
-`python scripts/run_checks.py` 退出码 0，三组子进程退出码均为 0，重写后的证据与本文件无差异（工作树保持干净）。
-
-## 早先一次 `git clone` 记录（同样 281 passed）
-
-返修开始时 `git clone` 尚可用：clone 到 UTF-8 路径成功，`pytest tests -q` 输出 `281 passed in 40.56s`，退出码 0，
-该 clone 的 `git status --short` 为空。后续 github:443 中断，才改用上面的 Git Data API 导出方式；两者计一致。
-## 第 3 次（终态 main = b0a6f65 树，66 个 blob，返修提交后）
+## 第 3 次：第 1 次返修结束时的 main 树（保留作对照）
 
 ```
 命令: python -m pytest tests -q --no-header -p no:cacheprovider
@@ -40,13 +39,9 @@
 退出码: 0
 ```
 
-同一轮 `python scripts/run_checks.py` 退出码 0（复算对比报告）。PR #1 头树（pull/1 head，同样导出为无 .git 目录）另跑一次：
+第 3 次是上一轮终态树的读数（当时 281 个用例）；本轮新增静态 ground truth 与并发用例后为 282 个用例。
 
-```
-命令: python -m pytest tests -q --no-header -p no:cacheprovider
-结果: 281 passed in 33.16s
-退出码: 0
-```
+## 本轮新增/改写的用例
 
-另：以 `PYTHONPATH=<导出目录>/api` 导入交付模块实测 `import app.kb.compare` 成功，`comparison_module_path()` 指向该导出目录下的 `api/app/kb/compare.py`，
-导出全部 65 个（当时）文件的 `run_checks.py` 输出中 `rows=120`、`rewritten_hits=120`、`raw_hits=55`、`pass=true`，与 docs/checks/recall-comparison.md 一致。
+- tests/test_rewrite.py：冻结记录存在且为合同形状、冻结臂只读、被 monkeypatch 的 rewrite() 不影响对比臂、AC2 路径不 import rule_answerer、compare 为交付引擎、饱和即拒、容量只在 worker 真正结束时归还、不存在全局池状态、并发 4 个挂死任务各自记账、挂死后仍能受理、不泄漏
+- tests/test_recall.py：改写臂只读静态记录、仅冻结关键词对照不高于交付臂、错实体对照低于正确臂、评分臂不 import 离线应答器

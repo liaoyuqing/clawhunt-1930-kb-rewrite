@@ -1,0 +1,21 @@
+{
+  "id": "s22",
+  "category": "synonym",
+  "source": "recorded-v2-accepted",
+  "standalone_question": "座位怎么收费",
+  "keywords": [
+    "座位",
+    "工位",
+    "席位",
+    "办公位",
+    "收费",
+    "费用"
+  ],
+  "model_keywords_superseded": [
+    "座位",
+    "收费"
+  ],
+  "expanded_only": [
+    "价格"
+  ]
+}

@@ -1,0 +1,22 @@
+{
+  "id": "s01",
+  "category": "coreference",
+  "source": "recorded-v2-accepted",
+  "standalone_question": "多功能厅几点关门",
+  "keywords": [
+    "多功能厅",
+    "综合厅",
+    "活动厅",
+    "关门",
+    "关闭",
+    "停止营业"
+  ],
+  "model_keywords_superseded": [
+    "多功能厅",
+    "关门",
+    "开放时间"
+  ],
+  "expanded_only": [
+    "开放时间"
+  ]
+}

@@ -1,0 +1,18 @@
+{
+  "id": "s11",
+  "category": "coreference",
+  "source": "recorded-v2-accepted",
+  "standalone_question": "健身房周末开吗",
+  "keywords": [
+    "健身房",
+    "健身区",
+    "运动区",
+    "周末",
+    "开放时间"
+  ],
+  "model_keywords_superseded": [
+    "健身房",
+    "周末",
+    "开放时间"
+  ]
+}

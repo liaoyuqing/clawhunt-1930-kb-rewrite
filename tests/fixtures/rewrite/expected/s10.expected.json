@@ -1,0 +1,23 @@
+{
+  "id": "s10",
+  "category": "coreference",
+  "source": "recorded-v2-accepted",
+  "standalone_question": "展厅预约要收费吗",
+  "keywords": [
+    "展厅",
+    "展示区",
+    "展览区",
+    "收费",
+    "费用",
+    "价格"
+  ],
+  "model_keywords_superseded": [
+    "展厅",
+    "收费",
+    "预约"
+  ],
+  "expanded_only": [
+    "预约",
+    "预订"
+  ]
+}

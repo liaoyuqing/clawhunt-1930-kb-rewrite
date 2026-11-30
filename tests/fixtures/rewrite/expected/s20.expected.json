@@ -1,0 +1,17 @@
+{
+  "id": "s20",
+  "category": "synonym",
+  "source": "recorded-v2-accepted",
+  "standalone_question": "工位的使用时长",
+  "keywords": [
+    "工位",
+    "座位",
+    "席位",
+    "办公位",
+    "使用时长"
+  ],
+  "model_keywords_superseded": [
+    "工位",
+    "使用时长"
+  ]
+}

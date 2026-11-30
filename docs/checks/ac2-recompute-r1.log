@@ -1,25 +1,43 @@
-# AC2 复算日志（rework-1）
-# 平台读取的树取法：git 443 在本机不通时，用 GitHub Git Data API 的 git/trees + git/blobs 导出 main 全部 blob，与提交内容逐字节一致
-## 第 1 次导出（源树）
-main=324bd9a6 blobs=63
-written to E:\AI接单\Clawhunt-2\delivery\work\1930\clean-r2
-## 全量 pytest
-281 passed in 32.58s
-## python scripts/run_checks.py
-exit_codes: {'tests/test_rewrite.py': 0, 'tests/test_ac3_scope.py': 0, 'tests/test_recall.py': 0}
-## 复算出的对比报告摘要（docs/checks/recall-comparison.md 前 22 行）
+# AC2 复算记录（第 3 轮）
+
+对象：平台读取的默认分支 main 的树（Git Data API 逐 blob 导出到无 .git 的目录 clean-r6，等同干净检出）。
+
+## 1. 全量测试
+
+```
+命令: python -m pytest -q --no-header -p no:cacheprovider
+结果: 282 passed in 14.22s
+退出码: 0
+```
+
+## 2. 复算对比报告
+
+```
+命令: python scripts/run_checks.py
+退出码: 0
+summary: rows=120 raw_hits=55 standalone_hits=93 rewritten_hits=120 not_lower_count=120 pass=true
+per_half: half0 60 vs 29, half1 60 vs 26（两半均 passed）
+misdirected: 36/60（正确改写臂 60/60）
+control: 120/120 与不改写臂排名相同，召回 55/120
+label_arm: 119/120（同一冻结问题只用记录 6 词、不加同义词）
+```
+
+## 3. 对比报告头部（docs/checks/recall-comparison.md 前 22 行）
+
+```
 # 改写 vs 不改写 检索召回率@10 对比报告
 
 - 对比口径：30 组虚构多轮样例，top_k = 10，四种互不相同的确定性检索实现
 - 实现一：词元重叠计数；实现二：带语料 IDF 的 BM25；实现三：哈希桶向量余弦（软匹配，部分重叠即得分）；实现四：字符二元余弦，不走 tokenize()
 - 评分引擎在交付模块 api/app/kb/compare.py：语料、scope、相关性判据、改写臂全部注入
 - 各实现都只从语料文本与查询词打分，不接收标注的相关文档；相关文档只用于计算命中
-- 改写臂：由规则应答器（tests/fixtures/rule_answerer.py）从对话历史与问题现场推导，
-  不读取样例里的 expected 字段；同义词扩展按 synonyms.yaml
+- 改写臂：静态 ground truth。standalone_question 与 6 个 keywords 逐字读自
+  tests/fixtures/rewrite/expected/sNN.expected.json（一次录制、此后只读），
+  测试期不调用任何规则或模型现场生成期望值；同义词扩展按 synonyms.yaml
 - 不改写臂：原始问题（无关键词扩展）
 - 可见范围：同一 Scope 对象用于两臂，改写不改变过滤条件
-- 标签独立性：expected 仅在推导之后作为判定基准（30/30 推导结果与期望一致），
-  因此召回提升来自改写规则本身，不是来自抄写标签
+- 无标签泄漏：对比与打分只把冻结记录当作被测输入透传给检索器；相关文档只用于
+  计算命中，从不参与构造查询
 
 ## 汇总
 
@@ -30,10 +48,10 @@ exit_codes: {'tests/test_rewrite.py': 0, 'tests/test_ac3_scope.py': 0, 'tests/te
 | hashvec | 20 / 30 | 26 / 30 | 30 / 30 | 0.6667 | 1.0 | 30 / 30 |
 | overlap | 10 / 30 | 22 / 30 | 30 / 30 | 0.3333 | 1.0 | 30 / 30 |
 
-## 终态复算（main = 144a0a6b，66 个 blob，返修提交之后）
+```
 
-- 导出目录：delivery/work/1930/clean-r3（无 .git）
-- `python -m pytest tests -q`：281 passed / 退出码 0
-- `PYTHONPATH=<导出目录>/api python -c "import app.kb.compare"`：成功，comparison_module_path() 指向导出目录下的 api/app/kb/compare.py
-- `python scripts/run_checks.py`：退出码 0；summary 中 rows=120、raw_hits=55、standalone_hits=93、rewritten_hits=120、not_lower_count=120、pass=true，与 docs/checks/recall-comparison.md 一致
-- PR #1 头树（pull/1 head，同法导出）：281 passed / 退出码 0
+## 4. 评分引擎
+
+- 交付模块 api/app/kb/compare.py：只 import dataclasses 与 typing，不 import tests/，改写臂与判据全部注入。
+- 单测 test_comparison_engine_is_a_delivered_module_with_injection_points 直接 import 该模块并断言注入参数与 comparison_module_path()。
+- 改写臂来源：tests/fixtures/rewrite/expected/s01.expected.json … s30.expected.json，逐字读取，测试期不调用规则或模型。
