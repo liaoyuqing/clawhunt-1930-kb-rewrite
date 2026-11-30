@@ -54,20 +54,21 @@ docs/checks 下 recall-comparison.md/.csv、ac-states.log、test-*.log、scope-i
 ```
 
 scripts/anon_access.py 把 runtime/ 视为运行期目录（按 `.gitignore` 不入库，测试运行时自动创建），不参与字节比对，除此之外不改变判定口径：任一被点名的文件在匿名通道读不到就写 result: FAIL 并退出 1；匿名 API 额度用尽时退出 3、不覆盖已提交记录。
-## 第 1 次复跑：终态导出树（99 文件，平台读取的同一棵树）
+## 第 1 次复跑：终态导出树（99 文件，平台读取的同一棵树；导出目录不含 .git、不含 runtime/）
 
 ```
 命令: python -m pytest tests -q --no-header
-结果: 282 passed in 17.13s    退出码: 0
+结果: 282 passed in 24.18s    退出码: 0
 命令: python scripts/record_expected.py --check
 结果: records: 30  byte-identical: 30  mismatched: 0 / result: PASS    退出码: 0
 命令: python scripts/run_checks.py
 退出码: 0（records_with_version 30/30，ac-states.log 重写）
 命令: python scripts/anon_access.py
 退出码: 0，末行 result: PASS（本轮匿名 API 可用：仓库元数据 private=False，点名文件逐个 200 且 served_as_file=true）
+树自足性: 运行后 runtime/l0-records.jsonl 由 RewriteLogger 自动创建（parent.mkdir(parents=True, exist_ok=True)），无需预置目录
 ```
 
-导出方式：Git Data API 从默认分支 main 逐 blob 导出到无 `.git` 的目录，等同于干净检出；导出目录下的运行只影响 `runtime/l0-records.jsonl` 等随运行变化的文件。
+导出方式：Git Data API 从默认分支 main 逐 blob 导出到无 `.git` 的目录，等同于干净检出；导出目录下的运行只影响 `runtime/` 下随运行变化的文件。复跑后 `docs/checks/` 下各证据与仓库内版本逐字节相同（脚本输出确定）。
 ## 第 3 次：第 1 次返修结束时的 main 树（保留作对照）
 
 ```
