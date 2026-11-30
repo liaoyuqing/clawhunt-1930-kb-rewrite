@@ -32,3 +32,21 @@
 
 返修开始时 `git clone` 尚可用：clone 到 UTF-8 路径成功，`pytest tests -q` 输出 `281 passed in 40.56s`，退出码 0，
 该 clone 的 `git status --short` 为空。后续 github:443 中断，才改用上面的 Git Data API 导出方式；两者计一致。
+## 第 3 次（终态 main = b0a6f65 树，66 个 blob，返修提交后）
+
+```
+命令: python -m pytest tests -q --no-header -p no:cacheprovider
+结果: 281 passed in 32.41s
+退出码: 0
+```
+
+同一轮 `python scripts/run_checks.py` 退出码 0（复算对比报告）。PR #1 头树（pull/1 head，同样导出为无 .git 目录）另跑一次：
+
+```
+命令: python -m pytest tests -q --no-header -p no:cacheprovider
+结果: 281 passed in 33.16s
+退出码: 0
+```
+
+另：以 `PYTHONPATH=<导出目录>/api` 导入交付模块实测 `import app.kb.compare` 成功，`comparison_module_path()` 指向该导出目录下的 `api/app/kb/compare.py`，
+导出全部 65 个（当时）文件的 `run_checks.py` 输出中 `rows=120`、`rewritten_hits=120`、`raw_hits=55`、`pass=true`，与 docs/checks/recall-comparison.md 一致。
