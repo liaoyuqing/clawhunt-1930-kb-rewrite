@@ -1,50 +1,51 @@
-# 匿名复核（rework-1）：只用匿名请求核对平台读取的终态
-# 本网络对 api.github.com 的匿名额度已用尽（x-ratelimit-remaining=0），逐个文件的匿名可读性改用 raw.githubusercontent.com 的匿名 GET，
-# 同一批文件再用带凭据的 contents 接口取一次并比对字节，两者都与 codeload 导出的本地副本一致即视为平台可读。
+# 匿名复核（rework-1）：核对平台读取的终态与正文点名路径
+# 本网络对 api.github.com 的匿名额度已用尽（x-ratelimit-remaining=0），逐文件可读性改用 raw.githubusercontent.com 的匿名 GET；
+# 同一批文件再用带凭据的 contents 接口取一次比对字节，两者都与 codeload 导出的本地副本一致即视为平台可读。
 anonymous access (no Authorization header, no token): repository objects retrieved only with anonymous GETs
-anonymous GET codeload main zip: status=200 bytes=97897
-anonymous GET codeload pull/1/head zip: status=200 bytes=99745
-main tree files=65; pull head tree files=65
+anonymous GET codeload main zip: status=200 bytes=99053
+anonymous GET codeload pull/1/head zip: status=200 bytes=100925
+main tree files=66; pull head tree files=66
 files missing on pull head: 0; files only on pull head: []
 pull head contains api/app/kb/compare.py: true
 pull head contains tests/fixtures/rule_answerer.py: true
 pull head contains DELIVERY.md: true
 pull head contains docs/checks/recall-comparison.md: true
 pull head contains docs/checks/path-map-r1.md: true
-contents .gitignore: anonymous_get=0 (same_bytes=false) authenticated_get=200 (type=file, same_bytes=true)
-contents DELIVERY.md: anonymous_get=0 (same_bytes=false) authenticated_get=200 (type=file, same_bytes=true)
-contents README.md: anonymous_get=0 (same_bytes=false) authenticated_get=200 (type=file, same_bytes=true)
-contents api/app/kb/__init__.py: anonymous_get=0 (same_bytes=false) authenticated_get=200 (type=file, same_bytes=true)
-contents api/app/kb/compare.py: anonymous_get=0 (same_bytes=false) authenticated_get=200 (type=file, same_bytes=true)
-contents api/app/kb/rewrite.py: anonymous_get=0 (same_bytes=false) authenticated_get=200 (type=file, same_bytes=true)
-contents api/app/kb/schema.py: anonymous_get=0 (same_bytes=false) authenticated_get=200 (type=file, same_bytes=true)
-contents api/app/kb/synonyms.yaml: anonymous_get=0 (same_bytes=false) authenticated_get=200 (type=file, same_bytes=true)
-contents conftest.py: anonymous_get=0 (same_bytes=false) authenticated_get=200 (type=file, same_bytes=true)
-contents docs/checks/README.md: anonymous_get=0 (same_bytes=false) authenticated_get=200 (type=file, same_bytes=true)
-contents docs/checks/ac-states.log: anonymous_get=0 (same_bytes=false) authenticated_get=200 (type=file, same_bytes=true)
-contents docs/checks/ac2-honesty.md: anonymous_get=0 (same_bytes=false) authenticated_get=200 (type=file, same_bytes=true)
-contents docs/checks/anon-access.log: anonymous_get=0 (same_bytes=false) authenticated_get=200 (type=file, same_bytes=true)
-contents docs/checks/l0-record-sample.json: anonymous_get=0 (same_bytes=false) authenticated_get=200 (type=file, same_bytes=true)
-contents docs/checks/path-map-r1.md: anonymous_get=0 (same_bytes=false) authenticated_get=200 (type=file, same_bytes=true)
-contents docs/checks/pr-merge-r1.log: anonymous_get=0 (same_bytes=false) authenticated_get=200 (type=file, same_bytes=true)
-contents docs/checks/pytest-exitcodes.txt: anonymous_get=0 (same_bytes=false) authenticated_get=200 (type=file, same_bytes=true)
-contents docs/checks/recall-comparison.csv: anonymous_get=0 (same_bytes=false) authenticated_get=200 (type=file, same_bytes=true)
-contents docs/checks/recall-comparison.md: anonymous_get=0 (same_bytes=false) authenticated_get=200 (type=file, same_bytes=true)
-contents docs/checks/scope-invariance.log: anonymous_get=0 (same_bytes=false) authenticated_get=200 (type=file, same_bytes=true)
-contents docs/checks/test-recall.log: anonymous_get=0 (same_bytes=false) authenticated_get=200 (type=file, same_bytes=true)
-contents docs/checks/test-rewrite.log: anonymous_get=0 (same_bytes=false) authenticated_get=200 (type=file, same_bytes=true)
-contents docs/checks/test-run.log: anonymous_get=0 (same_bytes=false) authenticated_get=200 (type=file, same_bytes=true)
-contents prompts/kb_rewrite/v1.md: anonymous_get=0 (same_bytes=false) authenticated_get=200 (type=file, same_bytes=true)
-contents requirements.txt: anonymous_get=0 (same_bytes=false) authenticated_get=200 (type=file, same_bytes=true)
-contents scripts/anon_access.py: anonymous_get=0 (same_bytes=false) authenticated_get=200 (type=file, same_bytes=true)
-contents scripts/run_checks.py: anonymous_get=0 (same_bytes=false) authenticated_get=200 (type=file, same_bytes=true)
-contents tests/fixtures/gw_stub.py: anonymous_get=0 (same_bytes=false) authenticated_get=200 (type=file, same_bytes=true)
-contents tests/fixtures/recall_compare.py: anonymous_get=0 (same_bytes=false) authenticated_get=200 (type=file, same_bytes=true)
-contents tests/fixtures/retriever_stub.py: anonymous_get=0 (same_bytes=false) authenticated_get=200 (type=file, same_bytes=true)
-contents tests/fixtures/retrievers.py: anonymous_get=0 (same_bytes=false) authenticated_get=200 (type=file, same_bytes=true)
-contents tests/fixtures/rewrite/s01.json: anonymous_get=0 (same_bytes=false) authenticated_get=200 (type=file, same_bytes=true)
-contents tests/fixtures/rewrite/s02.json: anonymous_get=0 (same_bytes=false) authenticated_get=200 (type=file, same_bytes=true)
-contents tests/fixtures/rewrite/s03.json: anonymous_get=0 (same_bytes=false) authenticated_get=200 (type=file, same_bytes=true)
+contents .gitignore: anonymous_get=200 (same_bytes=true) authenticated_get=200 (type=file, same_bytes=true)
+contents DELIVERY.md: anonymous_get=200 (same_bytes=true) authenticated_get=200 (type=file, same_bytes=true)
+contents README.md: anonymous_get=200 (same_bytes=true) authenticated_get=200 (type=file, same_bytes=true)
+contents api/app/kb/__init__.py: anonymous_get=200 (same_bytes=true) authenticated_get=200 (type=file, same_bytes=true)
+contents api/app/kb/compare.py: anonymous_get=200 (same_bytes=true) authenticated_get=200 (type=file, same_bytes=true)
+contents api/app/kb/rewrite.py: anonymous_get=200 (same_bytes=true) authenticated_get=200 (type=file, same_bytes=true)
+contents api/app/kb/schema.py: anonymous_get=200 (same_bytes=true) authenticated_get=200 (type=file, same_bytes=true)
+contents api/app/kb/synonyms.yaml: anonymous_get=200 (same_bytes=true) authenticated_get=200 (type=file, same_bytes=true)
+contents conftest.py: anonymous_get=200 (same_bytes=true) authenticated_get=200 (type=file, same_bytes=true)
+contents docs/checks/README.md: anonymous_get=200 (same_bytes=true) authenticated_get=200 (type=file, same_bytes=true)
+contents docs/checks/ac-states.log: anonymous_get=200 (same_bytes=true) authenticated_get=200 (type=file, same_bytes=true)
+contents docs/checks/ac2-honesty.md: anonymous_get=200 (same_bytes=true) authenticated_get=200 (type=file, same_bytes=true)
+contents docs/checks/ac2-recompute-r1.log: anonymous_get=200 (same_bytes=true) authenticated_get=200 (type=file, same_bytes=true)
+contents docs/checks/anon-access.log: anonymous_get=200 (same_bytes=true) authenticated_get=200 (type=file, same_bytes=true)
+contents docs/checks/l0-record-sample.json: anonymous_get=200 (same_bytes=true) authenticated_get=200 (type=file, same_bytes=true)
+contents docs/checks/path-map-r1.md: anonymous_get=200 (same_bytes=true) authenticated_get=200 (type=file, same_bytes=true)
+contents docs/checks/pr-merge-r1.log: anonymous_get=200 (same_bytes=true) authenticated_get=200 (type=file, same_bytes=true)
+contents docs/checks/pytest-exitcodes.txt: anonymous_get=200 (same_bytes=true) authenticated_get=200 (type=file, same_bytes=true)
+contents docs/checks/recall-comparison.csv: anonymous_get=200 (same_bytes=true) authenticated_get=200 (type=file, same_bytes=true)
+contents docs/checks/recall-comparison.md: anonymous_get=200 (same_bytes=true) authenticated_get=200 (type=file, same_bytes=true)
+contents docs/checks/scope-invariance.log: anonymous_get=200 (same_bytes=true) authenticated_get=200 (type=file, same_bytes=true)
+contents docs/checks/test-recall.log: anonymous_get=200 (same_bytes=true) authenticated_get=200 (type=file, same_bytes=true)
+contents docs/checks/test-rewrite.log: anonymous_get=200 (same_bytes=true) authenticated_get=200 (type=file, same_bytes=true)
+contents docs/checks/test-run.log: anonymous_get=200 (same_bytes=true) authenticated_get=200 (type=file, same_bytes=true)
+contents prompts/kb_rewrite/v1.md: anonymous_get=200 (same_bytes=true) authenticated_get=200 (type=file, same_bytes=true)
+contents requirements.txt: anonymous_get=200 (same_bytes=true) authenticated_get=200 (type=file, same_bytes=true)
+contents scripts/anon_access.py: anonymous_get=200 (same_bytes=true) authenticated_get=200 (type=file, same_bytes=true)
+contents scripts/run_checks.py: anonymous_get=200 (same_bytes=true) authenticated_get=200 (type=file, same_bytes=true)
+contents tests/fixtures/gw_stub.py: anonymous_get=200 (same_bytes=true) authenticated_get=200 (type=file, same_bytes=true)
+contents tests/fixtures/recall_compare.py: anonymous_get=200 (same_bytes=true) authenticated_get=200 (type=file, same_bytes=true)
+contents tests/fixtures/retriever_stub.py: anonymous_get=200 (same_bytes=true) authenticated_get=200 (type=file, same_bytes=true)
+contents tests/fixtures/retrievers.py: anonymous_get=200 (same_bytes=true) authenticated_get=200 (type=file, same_bytes=true)
+contents tests/fixtures/rewrite/s01.json: anonymous_get=200 (same_bytes=true) authenticated_get=200 (type=file, same_bytes=true)
+contents tests/fixtures/rewrite/s02.json: anonymous_get=200 (same_bytes=true) authenticated_get=200 (type=file, same_bytes=true)
+contents tests/fixtures/rewrite/s03.json: anonymous_get=200 (same_bytes=true) authenticated_get=200 (type=file, same_bytes=true)
 contents tests/fixtures/rewrite/s04.json: anonymous_get=200 (same_bytes=true) authenticated_get=200 (type=file, same_bytes=true)
 contents tests/fixtures/rewrite/s05.json: anonymous_get=200 (same_bytes=true) authenticated_get=200 (type=file, same_bytes=true)
 contents tests/fixtures/rewrite/s06.json: anonymous_get=200 (same_bytes=true) authenticated_get=200 (type=file, same_bytes=true)
