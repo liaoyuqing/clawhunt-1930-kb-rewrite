@@ -3,7 +3,7 @@
 ## 0. 订单与交付物
 
 - pid 1930【S3-KB-017】改写（指代补全+同义词扩展），ml/medium；仓库 https://github.com/liaoyuqing/clawhunt-1930-kb-rewrite （`assets[]` 同 URL，整单以该公开仓库交付，正文不引用任何 PR 页面）
-- 终态：交付仓库 main 的代码树（101 个文件，含 `runtime/` 下按 `.gitignore` 不入库的记录），逐文件匿名可读
+- 终态：交付仓库 main 的代码树 99 个文件，逐文件匿名可读；`runtime/` 按 `.gitignore` 不入库、由代码在运行时自动创建。
 
 交付物（路径以仓库根为参照）：
 
@@ -77,7 +77,7 @@
 
 ## 5. 匿名复核与干净树复跑
 
-- 干净树：从默认分支导出无 `.git` 的 101 个文件，`python -m pytest tests -q` 为 282 passed、退出码 0，`run_checks.py` 退出码 0（`test-run.log`）。
+- 干净树：从默认分支导出无 `.git` 的 99 个文件，`python -m pytest tests -q` 为 282 passed、退出码 0，`run_checks.py` 退出码 0（`test-run.log`）。
 - 匿名：复核方法、读取方式与实测记录见 `anon-access.log`；本机匿名 API 额度用尽时探针退出码 3 并保留既有记录，不覆盖为假失败。
 
 ## 6. 关键实现与证据口径

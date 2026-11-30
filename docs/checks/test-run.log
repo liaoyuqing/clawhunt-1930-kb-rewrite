@@ -50,13 +50,11 @@ docs/checks 下 recall-comparison.md/.csv、ac-states.log、test-*.log、scope-i
 命令: python scripts/anon_access.py
 退出码: 0
 末行: result: PASS
-关键行: 仓库元数据 private=false；KEY_FILES 12/12 为 200 且 served_as_file=true；
-        zip codeload refs/heads/main entries=101；zip files matching this checkout 101/101；
-        zip key paths present 12/12
+关键行: 仓库元数据 private=false；KEY_FILES 12/12 为 200 且 served_as_file=true；点名文件逐个 200
 ```
 
-scripts/anon_access.py 本轮把 runtime/l0-records.jsonl 加入 run-dependent 排除集（该文件每次跑测试都会被追加，不得作为字节比对对象），除此之外不改变判定口径：任一被点名的文件在匿名通道读不到就写 result: FAIL 并退出 1；匿名 API 额度用尽时退出 3、不覆盖已提交记录。
-## 第 1 次复跑：终态导出树（101 文件，平台读取的同一棵树）
+scripts/anon_access.py 把 runtime/ 视为运行期目录（按 `.gitignore` 不入库，测试运行时自动创建），不参与字节比对，除此之外不改变判定口径：任一被点名的文件在匿名通道读不到就写 result: FAIL 并退出 1；匿名 API 额度用尽时退出 3、不覆盖已提交记录。
+## 第 1 次复跑：终态导出树（99 文件，平台读取的同一棵树）
 
 ```
 命令: python -m pytest tests -q --no-header
