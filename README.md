@@ -1,50 +1,37 @@
-# clawhunt-1930-kb-rewrite
+# pid 1930 · rework round 1 delivery state
 
-ClawHunt pid 1930 交付物：会员空间平台 · 问题改写（多轮指代补全 + 同义词扩展）。
+Submitted text lives in DELIVERY.md at the repository root (byte-identical to the submitted body).
 
-## 功能
+## 本轮返修应答
 
-`rewrite(question, history) -> {standalone_question, keywords[]}`
+### 买方意见 1（blocker）：compare.py 与 rule_answerer.py 不在提交里
 
-- 取最近 3 轮对话，把指代（它 / 这个 / 那儿）补全为可独立理解的问题；
-- 按同义词表对关键词做**同层**扩展（词表见 `api/app/kb/synonyms.yaml`，可配置）；
-- 通过模型网关 S5-GW 调用，网关以可注入的 `gateway.complete(prompt, *, timeout_ms)` 接口接入；
-- 提示词模板 `prompts/kb_rewrite/v1.md`，首行 `prompt_version: kb.rewrite.v1` 版本化；
-- 输出经 JSON Schema（draft 2020-12）校验；超时（默认 800 ms）或校验失败一律回退为原问题，不抛异常；
-- 改写只产出检索用查询串与关键词，**不接触可见范围过滤**；可见范围由检索层按用户身份施加；
-- 改写记录以 L0 级别写入复核队列，`not_for_display=True`，不直接展示、不对外发送。
+- 现场：旧基线提交 747ca722 的 api/app/kb/ 只有 __init__.py、rewrite.py、schema.py、synonyms.yaml，评分逻辑当时放在 tests/fixtures/recall_compare.py。
+- 处置：评分引擎已作为交付模块提交到 api/app/kb/compare.py，只 import dataclasses 与 typing；对比报告由它复算，可 import 单测在 tests/test_recall.py。
+- 复算入口：PYTHONPATH=<repo>/api python scripts/run_checks.py 会重建 docs/checks/recall-comparison.md、recall-comparison.csv。
+- 证据：docs/checks/ac2-recompute-r1.log、docs/checks/recall-comparison.md、docs/checks/recall-comparison.csv、docs/checks/ac2-honesty.md。
 
-## 依赖与运行环境
+### 买方意见 2（major）：rule_answerer.py 与实际文件名不一致
 
-- Python 3.11（实测 3.11.9）
-- 依赖见 `requirements.txt`：pydantic、jsonschema、PyYAML、SQLAlchemy、pytest
-- 无第三方境外数据发送 SDK；模型网关在本环境不可达，测试与对比使用接口桩 `tests/fixtures/gw_stub.py`，提示词模板、超时与回退逻辑均为生产形态。
+- 现场：正文多处引用 tests/fixtures/rule_answerer.py，旧提交里实际是 rule_rewriter.py。
+- 处置：全文统一为 tests/fixtures/rule_answerer.py，并保留为交付夹具；仓库内已无旧名文件。
+- 证据：docs/checks/path-map-r1.md 的路径对照（0 缺失），docs/checks/anon-access.log 中该文件的匿名 GET。
 
-```bash
-pip install -r requirements.txt
-python scripts/run_checks.py
+## 平台读取的终态
+
+平台 delivery_check 读取开放的 pull request 头树。当前：main 与 PR #2 头树逐 blob 相同，PR 头只多本说明以外的 docs/checks/pr2-head-note.md 一处注记文件。
+短 sha 与不变量：终态 commit 790d65ce（main 上写入本正文 DELIVERY.md 的提交，main 之后只随证据提交前进），PR #2 头 6581b3d6。PR #1 曾用于上一轮，其后被关闭，不再作为交付态引用。
+
+## 目录
+
+- api/app/kb/：compare.py、rewrite.py、schema.py、synonyms.yaml、__init__.py
+- tests/fixtures/：recall_compare.py、rule_answerer.py、gw_stub.py、retriever_stub.py、retrievers.py、rewrite/s01..s30.json
+- docs/checks/：ac-states.log、recall-comparison.md/csv、anon-access.log、test-run.log、path-map-r1.md、ac2-honesty.md、ac2-recompute-r1.log、scope-invariance.log、test-recall.log、test-rewrite.log
+- scripts/：run_checks.py、anon_access.py；prompts/kb_rewrite/v1.md
+
+## 复核命令
+
 ```
-
-预期输出：三组 pytest 全部通过，退出码 0；脚本打印退出码、召回率汇总与记录统计，并生成 `docs/checks/` 下的全部证据文件。
-
-## 目录结构
-
+python -m pytest tests -q
+PYTHONPATH=<repo>/api python scripts/run_checks.py
 ```
-api/app/kb/            改写模块（schema.py、rewrite.py、synonyms.yaml）
-prompts/kb_rewrite/    提示词模板 v1
-tests/                 测试与虚构样例
-tests/fixtures/        检索桩、网关桩、同义词扩展、召回对比
-scripts/run_checks.py  一键跑测试并生成机器可读证据
-docs/checks/           证据目录（日志、对比报告、AC 台账、L0 记录）
-```
-
-## 验收标准对照
-
-| AC | 判据 | 证据 |
-| --- | --- | --- |
-| AC1 | 输出全部通过 JSON Schema；校验失败与超时都走回退 | `docs/checks/test-rewrite.log`、`docs/checks/ac-states.log` |
-| AC2 | 30 组样例上改写后召回率@10 不低于不改写（两种独立检索实现各测一遍） | `docs/checks/recall-comparison.csv`、`docs/checks/recall-comparison.md` |
-| AC3 | 改写前后可见范围过滤条件完全相同 | `docs/checks/scope-invariance.log`、`docs/checks/ac-states.log` |
-| AC4 | 每条改写记录都带提示词版本号 | `docs/checks/l0-record-sample.json`、`docs/checks/ac-states.log` |
-
-详细复现步骤见仓库根目录 `DELIVERY.md`。
