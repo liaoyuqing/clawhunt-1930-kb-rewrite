@@ -2,8 +2,8 @@
 
 ## 0. 订单与交付物
 
-- pid 1930【S3-KB-017】改写（指代补全+同义词扩展），ml/medium；仓库 https://github.com/liaoyuqing/clawhunt-1930-kb-rewrite ，交付 PR https://github.com/liaoyuqing/clawhunt-1930-kb-rewrite/pull/2 （`assets[]` 含两者，`github_pr_url` 即该 PR）
-- 终态：仓库 main 与开放 PR #2 头为同一棵树，逐 blob 无差异（PR #1 已随分支快进自动关闭，正文只引用仓库与该 PR）；逐文件匿名复核见 `docs/checks/anon-access.log` 末行
+- pid 1930【S3-KB-017】改写（指代补全+同义词扩展），ml/medium；仓库 https://github.com/liaoyuqing/clawhunt-1930-kb-rewrite （`assets[]` 同 URL，整单以该公开仓库交付）
+- 终态：交付仓库 main 的代码树（66 个文件），逐文件匿名可读、正文点名的每个路径匿名 200（复核记录见 `docs/checks/anon-access.log` 末行）；本单以公开 Git 仓库方式交付，不引用任何 PR 页面
 
 交付物（以仓库根为参照）：
 
@@ -159,5 +159,5 @@ def answer(question, history=None):
 
 ## 8. 推送与终态说明
 
-- 取 main 与开放 PR #2 头（同一棵树）写成，再提交 `DELIVERY.md` 并把同一棵树写进 PR #2 分支，仓库根 `DELIVERY.md` 即本正文。
-- 交付只引用仓库与开放中的 PR #2，`github_pr_url` 同 PR #2；比对方法与结果见 `docs/checks/anon-access.log`。
+- 取 main 写成，提交 `DELIVERY.md` 与 `docs/checks/pr2-head-note.md`；仓库根 `DELIVERY.md` 即本正文（逐字节相同）。
+- 正文与 `assets[]` 只写公开仓库 URL，不写 PR 链接；两树/逐文件比对方法与结果见 `docs/checks/anon-access.log`。
