@@ -3,7 +3,7 @@
 ## 0. 订单与交付物
 
 - pid 1930【S3-KB-017】改写（指代补全+同义词扩展），ml/medium；仓库 https://github.com/liaoyuqing/clawhunt-1930-kb-rewrite（`assets[]` 同 URL）
-- 终态 `a4ee8433`（main 上写本正文那次提交的父提交，其后 main 只随证据提交前进）与开放 PR #2 头 `356bb106` 两树逐 blob 相同：PR 头只多 `docs/checks/pr2-head-note.md`，其余 66 文件一致（见 `docs/checks/anon-access.log` 末行）
+- 终态 `f99e66bd`（写本正文那次提交的父提交，其后 main 只随证据提交前进）与开放 PR #2 头 `771c6045` 两树逐 blob 相同：PR 头只多 `docs/checks/pr2-head-note.md`，其余 66 文件一致（见 `docs/checks/anon-access.log` 末行）
 
 交付物（路径以仓库根为参照，与终态逐字一致）：
 
@@ -77,7 +77,7 @@
 
 ## 8. 推送与终态说明
 
-- 取 main `a4ee8433` 与 PR #2 头 `356bb106`（仅多 `docs/checks/pr2-head-note.md`）写成，再提交 DELIVERY.md，并把 main 的 66 个 blob 写进 PR #2 分支；两树逐 blob 一致，仓库根 `DELIVERY.md` 即本正文。
+- 取 main `f99e66bd` 与 PR #2 头 `771c6045`（仅多 `docs/checks/pr2-head-note.md`）写成，再提交 DELIVERY.md，并把 main 的 66 个 blob 写进 PR #2 分支；两树逐 blob 一致，仓库根 `DELIVERY.md` 即本正文。
 - 限制：收尾写入使两处各再前进一次，正文短 sha 指向此前实测；最新值见 `docs/checks/pr2-head-note.md`。
 
 ## 6. 关键实现与证据口径
