@@ -19,8 +19,7 @@ Submitted text lives in DELIVERY.md at the repository root (byte-identical to th
 
 ## 平台读取的终态
 
-平台 delivery_check 读取开放的 pull request 头树。当前：main 与 PR #2 头树逐 blob 相同，PR 头只多本说明以外的 docs/checks/pr2-head-note.md 一处注记文件。
-短 sha 与不变量：终态 commit 790d65ce（main 上写入本正文 DELIVERY.md 的提交，main 之后只随证据提交前进），PR #2 头 6581b3d6。PR #1 曾用于上一轮，其后被关闭，不再作为交付态引用。
+平台 delivery_check 读取开放的 pull request 头树。当前 main 为 cfee8d9e，PR #2 头为 5496f6c3；两者逐 blob 相同，PR 头只多 docs/checks/pr2-head-note.md 一处注记文件。PR #1 曾用于上一轮，其后被关闭，不再作为交付态引用。
 
 ## 目录
 
