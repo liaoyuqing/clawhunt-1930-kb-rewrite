@@ -1,4 +1,4 @@
-# 匿名复核（rework-1 / round 2）：核对平台读取的终态（main 与 PR #1 head）及正文点名路径
+# 匿名复核（rework-1 / round 2）：核对平台读取的终态（main 与 PR）及正文点名路径
 # 本网络对 api.github.com 的匿名额度已用尽（x-ratelimit-remaining=0）；逐文件可读性改用 raw.githubusercontent.com 的匿名 GET，
 # 同一批文件再用带凭据的 contents 接口取一次比对字节；codeload 匿名 zip 作为整树基准，三者一致即视为平台可读。
 anonymous access (no Authorization header, no token): repository objects retrieved only with anonymous GETs
