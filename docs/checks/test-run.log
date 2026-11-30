@@ -1,0 +1,34 @@
+# 干净树上的全量测试（rework-1）
+
+获取方式：git 直连 github.com:443 在本机不通，按 skill `references/04-delivery.md` 的 REST 兜底办法，
+用 GitHub Git Data API 的 `git/trees/{sha}?recursive=1` 与 `git/blobs/{sha}` 把平台读取的 main 树逐 blob 导出到空目录
+（导出目录不含 `.git`，等于干净检出），再在该目录执行下列命令。导出清单见 `docs/checks/ac2-recompute-r1.log`。
+
+## 环境
+
+- Python 3.11.9、pytest 8.3.4（`python -V`、`python -m pytest --version` 实测）
+- 依赖版本与 `requirements.txt` 一致：pydantic 2.9.2、jsonschema 4.23.0、sqlalchemy 2.0.36
+
+## 第 1 次（main = 324bd9a 树，63 个 blob）
+
+```
+命令: python -m pytest tests -q --no-header -p no:cacheprovider
+结果: 281 passed in 35.01s
+退出码: 0
+```
+
+## 第 2 次（同一导出目录，重新导出后复跑）
+
+```
+命令: python -m pytest tests -q --no-header -p no:cacheprovider
+结果: 281 passed in 32.58s
+退出码: 0
+```
+
+两次均为 281 通过、0 失败；分模块计数：`tests/test_rewrite.py` 158、`tests/test_ac3_scope.py` 99、`tests/test_recall.py` 24。
+`python scripts/run_checks.py` 退出码 0，三组子进程退出码均为 0，重写后的证据与本文件无差异（工作树保持干净）。
+
+## 早先一次 `git clone` 记录（同样 281 passed）
+
+返修开始时 `git clone` 尚可用：clone 到 UTF-8 路径成功，`pytest tests -q` 输出 `281 passed in 40.56s`，退出码 0，
+该 clone 的 `git status --short` 为空。后续 github:443 中断，才改用上面的 Git Data API 导出方式；两者计一致。
