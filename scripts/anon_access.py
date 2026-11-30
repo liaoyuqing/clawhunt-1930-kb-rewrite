@@ -4,8 +4,11 @@ Every request is sent without an Authorization header, exactly like a reviewer
 opening the repository with no account.  Results are written to
 docs/checks/anon-access.log so the evidence is plain text inside the repo.
 
-Besides main, the PR head is probed: the platform's delivery_check reads the
-pull request branch, so that head must carry the same final evidence tree.
+Besides main, the open pull request is probed: the platform reads the pull
+request branch, so that head must carry the same final file set as main.  The
+file list below is the set of repository paths named in the delivery note, so
+a path that the note names but the repository lacks shows up here as a 404
+instead of passing unnoticed.
 """
 from __future__ import annotations
 
@@ -21,18 +24,48 @@ API = "https://api.github.com/repos/" + OWNER + "/" + REPO
 OUT = Path(__file__).resolve().parents[1] / "docs" / "checks" / "anon-access.log"
 FILES = [
     "DELIVERY.md",
-    "docs/checks/ac-states.log",
-    "docs/checks/recall-comparison.md",
+    "README.md",
+    "requirements.txt",
     "prompts/kb_rewrite/v1.md",
+    "api/app/kb/compare.py",
     "api/app/kb/rewrite.py",
+    "api/app/kb/schema.py",
+    "api/app/kb/synonyms.yaml",
+    "tests/test_rewrite.py",
+    "tests/test_ac3_scope.py",
+    "tests/test_recall.py",
+    "tests/fixtures/rewrite/s01.json",
+    "tests/fixtures/rewrite/s30.json",
+    "tests/fixtures/recall_compare.py",
+    "tests/fixtures/rule_answerer.py",
+    "tests/fixtures/retrievers.py",
+    "tests/fixtures/retriever_stub.py",
+    "tests/fixtures/gw_stub.py",
+    "scripts/run_checks.py",
+    "scripts/anon_access.py",
+    "docs/checks/README.md",
+    "docs/checks/ac-states.log",
+    "docs/checks/test-run.log",
+    "docs/checks/test-rewrite.log",
+    "docs/checks/scope-invariance.log",
+    "docs/checks/test-recall.log",
+    "docs/checks/pytest-exitcodes.txt",
+    "docs/checks/recall-comparison.csv",
+    "docs/checks/recall-comparison.md",
+    "docs/checks/l0-record-sample.json",
+    "docs/checks/path-map-r1.md",
+    "docs/checks/ac2-recompute-r1.log",
 ]
-# Paths the PR branch must contain for the platform check to see the final tree.
-PR_REQUIRED = ["api/app/kb/compare.py", "docs/checks/recall-comparison.md"]
+# The two files the first review round could not find on the submitted
+# commit, plus the note that names them: the PR head must carry all three.
+PR_REQUIRED = ["api/app/kb/compare.py", "tests/fixtures/rule_answerer.py", "DELIVERY.md"]
+PR_BASE = "main"
 
 
 def probe(suffix: str) -> tuple[int, str]:
     request = urllib.request.Request(
-        API + suffix, headers={"User-Agent": "anon-probe", "Accept": "application/vnd.github+json"}
+        API + suffix,
+        headers={"User-Agent": "anon-probe", "Accept": "application/vnd.github+json"},
     )
     try:
         with urllib.request.urlopen(request, timeout=60) as response:
@@ -41,6 +74,20 @@ def probe(suffix: str) -> tuple[int, str]:
         return exc.code, ""
     except Exception as exc:  # a network failure is reported, never raised
         return 0, type(exc).__name__
+
+
+def open_pull(base: str) -> dict:
+    """The open pull request whose base is the branch a reviewer reads."""
+    request = urllib.request.Request(
+        API + "/pulls?state=open&base=" + base,
+        headers={"User-Agent": "anon-probe", "Accept": "application/vnd.github+json"},
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=60) as response:
+            pulls = json.loads(response.read(1 << 20).decode("utf-8", "replace"))
+    except Exception:
+        return {}
+    return pulls[0] if isinstance(pulls, list) and pulls else {}
 
 
 def main() -> int:
@@ -63,25 +110,34 @@ def main() -> int:
         lines.append("contents " + name + ": status=" + str(code)
                      + " served_as_file=" + str(served).lower())
         ok = ok and code == 200 and served
-    code, text = probe("/pulls/1")
-    pr = json.loads(text) if code == 200 and text.startswith("{") else {}
+    pr = open_pull(PR_BASE)
     head = str((pr.get("head") or {}).get("sha", "None"))
-    lines.append("pulls/1: status=" + str(code) + " head.sha=" + head + " state=" + str(pr.get("state")))
-    ok = ok and code == 200 and head != "None"
+    lines.append("pull open base=" + PR_BASE + ": number=" + str(pr.get("number", "None"))
+                 + " head.sha=" + head + " state=" + str(pr.get("state")))
+    ok = ok and head != "None"
     if head != "None":
         code2, text2 = probe("/git/trees/" + head + "?recursive=1")
         tree = json.loads(text2) if code2 == 200 and text2.startswith("{") else {}
-        paths = [item["path"] for item in tree.get("tree", []) if item.get("type") == "blob"]
-        lines.append("pr head tree " + head + ": status=" + str(code2) + " blob_count=" + str(len(paths)))
+        paths = {item["path"] for item in tree.get("tree", []) if item.get("type") == "blob"}
+        lines.append("pull head tree " + head + ": status=" + str(code2)
+                     + " blob_count=" + str(len(paths)))
+        branch = str(meta.get("default_branch") or "main")
+        code3, text3 = probe("/git/trees/" + branch + "?recursive=1")
+        main_tree = json.loads(text3) if code3 == 200 and text3.startswith("{") else {}
+        same = {item["path"] for item in main_tree.get("tree", []) if item.get("type") == "blob"}
+        lines.append("paths only on pull head: " + str(len(paths - same)))
+        lines.append("paths only on " + branch + ": " + str(len(same - paths)))
+        ok = ok and code3 == 200 and paths == same
         for name in PR_REQUIRED:
-            lines.append("pr head contains " + name + ": " + str(name in paths).lower())
+            lines.append("pull head contains " + name + ": " + str(name in paths).lower())
             ok = ok and code2 == 200 and name in paths
     codes = [int(line.split("status=")[1].split(" ")[0]) for line in lines[1:] if "status=" in line]
     if 403 in codes:
-        # The anonymous GitHub API quota is per source address.  A 403 means the
-        # probe could not run, not that the repository became private, so the
-        # committed PASS evidence stays untouched instead of being overwritten
-        # with a false negative.
+        # The anonymous GitHub API quota is shared by every unauthenticated
+        # caller of this machine, so a 403 means the probe could not run - it is
+        # not evidence that the repository turned private.  The committed PASS
+        # evidence is left untouched instead of being overwritten by a false
+        # negative; this run exits 3 and the caller reports it as skipped.
         print("\n".join(lines))
         print("skipped: anonymous API quota exhausted; committed evidence unchanged")
         return 3
