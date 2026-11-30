@@ -1,7 +1,7 @@
 # AC2 复算日志（rework-1）
 # 平台读取的树取法：git 443 在本机不通时，用 GitHub Git Data API 的 git/trees + git/blobs 导出 main 全部 blob，与提交内容逐字节一致
 ## 第 1 次导出（源树）
-main=324bd9a61218943c88702079a10fa8e2861f448d blobs=63
+main=324bd9a6 blobs=63
 written to E:\AI接单\Clawhunt-2\delivery\work\1930\clean-r2
 ## 全量 pytest
 281 passed in 32.58s
@@ -30,3 +30,10 @@ exit_codes: {'tests/test_rewrite.py': 0, 'tests/test_ac3_scope.py': 0, 'tests/te
 | hashvec | 20 / 30 | 26 / 30 | 30 / 30 | 0.6667 | 1.0 | 30 / 30 |
 | overlap | 10 / 30 | 22 / 30 | 30 / 30 | 0.3333 | 1.0 | 30 / 30 |
 
+## 终态复算（main = 144a0a6b，66 个 blob，返修提交之后）
+
+- 导出目录：delivery/work/1930/clean-r3（无 .git）
+- `python -m pytest tests -q`：281 passed / 退出码 0
+- `PYTHONPATH=<导出目录>/api python -c "import app.kb.compare"`：成功，comparison_module_path() 指向导出目录下的 api/app/kb/compare.py
+- `python scripts/run_checks.py`：退出码 0；summary 中 rows=120、raw_hits=55、standalone_hits=93、rewritten_hits=120、not_lower_count=120、pass=true，与 docs/checks/recall-comparison.md 一致
+- PR #1 头树（pull/1 head，同法导出）：281 passed / 退出码 0
