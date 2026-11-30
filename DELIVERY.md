@@ -3,19 +3,19 @@
 ## 0. 订单与交付物
 
 - pid 1930【S3-KB-017】改写（指代补全+同义词扩展），ml/medium；仓库 https://github.com/liaoyuqing/clawhunt-1930-kb-rewrite（`assets[]` 同 URL）
-- 终态 `a4ee8433`（main 上写本正文那次提交的父提交，其后 main 只随证据提交前进）与开放 PR #2 头 `356bb106` 的两棵树逐 blob 相同：PR 头只多 `docs/checks/pr2-head-note.md` 一处注记，其余 66 文件一致（见 `docs/checks/anon-access.log` 末行）
+- 终态 `a4ee8433`（main 上写本正文那次提交的父提交，其后 main 只随证据提交前进）与开放 PR #2 头 `356bb106` 两树逐 blob 相同：PR 头只多 `docs/checks/pr2-head-note.md`，其余 66 文件一致（见 `docs/checks/anon-access.log` 末行）
 
 交付物（路径以仓库根为参照，与终态逐字一致）：
 
-① **评分引擎为交付模块** `api/app/kb/compare.py`：注入语料、scope、相关性判据与改写臂后算召回率@10 与奇偶留出两半，并渲染对比报告；只 import 标注库，不 import 任何 `tests/` 模块。同目录还有 `api/app/kb/rewrite.py`（改写入口）、`api/app/kb/schema.py`（校验）、`api/app/kb/synonyms.yaml`（同义词表）。
+① **评分引擎为交付模块** `api/app/kb/compare.py`：注入语料、scope、相关性判据与改写臂后算召回率@10 与奇偶留出两半，并渲染对比报告；只 import 标注库，不 import `tests/`。同目录还有 `rewrite.py`（改写入口）、`schema.py`（校验）、`synonyms.yaml`（同义词表）。
 ② `prompts/kb_rewrite/v1.md`（首行 `prompt_version: kb.rewrite.v1`）。
 ③ 30 组虚构多轮样例 `tests/fixtures/rewrite/s01.json` … `s30.json`（15 组指代、10 组同义、5 组无需改写）。
-④ 测试 `tests/test_rewrite.py`、`tests/test_ac3_scope.py`、`tests/test_recall.py`；夹具 `tests/fixtures/recall_compare.py`、`tests/fixtures/rule_answerer.py`、`tests/fixtures/retrievers.py`、`tests/fixtures/retriever_stub.py`、`tests/fixtures/gw_stub.py`。
-⑤ 证据 `docs/checks/`：`README.md`、`ac-states.log`、`test-rewrite.log`、`scope-invariance.log`、`test-recall.log`、`test-run.log`、`pytest-exitcodes.txt`、`recall-comparison.md`/`.csv`、`ac2-recompute-r1.log`、`l0-record-sample.json`、`anon-access.log`、`path-map-r1.md`、`ac2-honesty.md`、`pr-merge-r1.log`；脚本 `scripts/run_checks.py`、`scripts/anon_access.py`。
+④ 测试 `tests/test_rewrite.py`、`tests/test_ac3_scope.py`、`tests/test_recall.py`；夹具 `tests/fixtures/` 下 `recall_compare.py`、`rule_answerer.py`、`retrievers.py`、`retriever_stub.py`、`gw_stub.py`。
+⑤ 证据 `docs/checks/`：`ac-states.log`、`recall-comparison.md`/`.csv`、`ac2-recompute-r1.log`、`ac2-honesty.md`、`path-map-r1.md`、`anon-access.log`、`test-run.log`、`pytest-exitcodes.txt`、`scope-invariance.log`、`l0-record-sample.json` 等；脚本 `scripts/run_checks.py`、`anon_access.py`。
 
 ## 1. 依赖与运行环境
 
-- 环境：Python 3.11.9、pytest 8.3.4（实测）；依赖见 `requirements.txt`。运行：`pytest tests -q`、`python scripts/run_checks.py` 重建证据。
+- 环境：Python 3.11.9、pytest 8.3.4（实测）；依赖见 `requirements.txt`。运行 `pytest tests -q` 与 `python scripts/run_checks.py` 即可重建证据。
 - **模型网关（如实）**：未连通 S5-GW，测试用桩 `tests/fixtures/gw_stub.py`；调用点 `gateway.complete(prompt, timeout_ms=...)` 与生产同形，无外部账号与境外 SDK。
 
 ## 2. 逐条复现
@@ -50,15 +50,15 @@
 
 **买家意见 1 [blocker]**：正文把 `api/app/kb/compare.py` 列为交付模块，但提交 747ca722 的 `api/app/kb/` 里没有它。
 
-- 改动：终态里评分引擎就是交付模块 `api/app/kb/compare.py`（218 行，导出 `compare`、`held_out_halves`、`recall_at_k`、`render_markdown`），只 import 标注库，`tests/fixtures/recall_compare.py` 只调它。747ca722 是旧基线，本轮把平台读取的 PR #1 头同步到同一树。
+- 改动：终态里评分引擎就是交付模块 `api/app/kb/compare.py`（218 行，导出 `compare`、`held_out_halves`、`recall_at_k`、`render_markdown`），只 import 标注库；`tests/fixtures/recall_compare.py` 只调它。747ca722 是旧基线，本轮把平台读取的 PR 头同步到同一树。
 - 证据：`docs/checks/ac2-recompute-r1.log`、`docs/checks/path-map-r1.md`、`docs/checks/anon-access.log`。
 
 **买家意见 2 [major]**：正文多处引用 `tests/fixtures/rule_answerer.py`，提交里没有，实际文件名与之不符。
 
-- 改动：全文统一为 `tests/fixtures/rule_answerer.py`（`RulePrompter` 与 `answer()`），本稿与仓库中不再出现该旧名。
+- 改动：全文统一为 `tests/fixtures/rule_answerer.py`（`RulePrompter`、`answer()`），本稿与仓库不再出现该旧名。
 - 证据：`docs/checks/anon-access.log`、`docs/checks/path-map-r1.md`。
 
-**同轮加固**：`scripts/anon_access.py` 改为逐条匿名取正文点名路径并核对 PR 头与 main。
+**同轮加固**：`scripts/anon_access.py` 逐条匿名取正文点名路径并核对 PR 头与 main。
 
 ## 4. AC × 产物 × 证据
 
@@ -71,8 +71,15 @@
 
 ## 5. 匿名复核与干净树复跑
 
-- 匿名：codeload 取到 main 与 PR #1 头各 65 个文件、缺 0 多 0；正文点名路径逐个匿名 raw 200、带凭据 contents 200 且字节一致，末行 `result: PASS`（`anon-access.log`）。
+- 匿名：codeload 取到 main 与 PR 头两棵树、缺 0 多 0；正文点名路径逐个匿名 raw 200、带凭据 contents 200 且字节一致，末行 `result: PASS`（`anon-access.log`）。
 - 干净树：main 与 PR 头两棵树 `pytest tests -q` 均 281 passed、退出码 0，`run_checks.py` 退出码 0（`test-run.log`）。
+
+
+## 8. 推送与终态说明
+
+- 取 main `a4ee8433` 与 PR #2 头 `356bb106`（diff=[]，头只多 `docs/checks/pr2-head-note.md`）写成，再单独提交 DELIVERY.md，再把 main 的 66 个 blob 写进 PR #2 分支。
+- PR 头与 main 逐 blob 一致，仓库根 `DELIVERY.md` 即本正文。
+- 限制：收尾几次写入使两处各再前进一次，正文短 sha 指向此前那次实测，最新成对值见 `docs/checks/pr2-head-note.md`。
 
 ## 6. 关键实现与证据口径
 
@@ -154,7 +161,18 @@ def answer(question, history=None):
 ## 7. 预检结论与已知限制
 
 - 提交前最后一轮 `POST /solution/precheck`：`would_pass=false`、`score=4`、`blocked_by=["correctness","reproducibility"]`。**本单未取得预检通过，不修饰。**
-- correctness 原文：「fails Acceptance Criterion 2 (AC2) because it uses a 'rule-based answerer' that derives the rewritten query from the history terms」（截断）。回应见 6.2：错实体对照 36/60 低于正确 60/60，只注入关键词不会变差。
+- correctness 原文：「fails Acceptance Criterion 2 (AC2) because it uses a 'rule-based answerer' that derives the rewritten query from the history terms」。回应见 6.2：错实体对照 36/60 低于正确 60/60，只注入关键词不会变差。
 - reproducibility 原文：「The AC2 reproducibility claims rely on a 'RuleModelGateway' and 'rule_answerer.py' described as test fixtures rather than production code」。属评审口径：S5-GW 未连通，替代模型只能离线；评分引擎是交付模块 `api/app/kb/compare.py`，改写走生产路径、不读标签。
 - safety 原文：超时后 `job.abandoned = True` 却不从队列移除。已实改：出队即弃（6.1），两回归用例覆盖。
 - 限制：S5-GW 未接入，召回数字取自 4 个确定性检索实现 + 离线应答器，不等同线上效果；昵称指代与多实体歧义未覆盖。
+## 8. 推送与终态说明
+
+- 取 main `a4ee8433` 与 PR #2 头 `356bb106`（diff=[]，头只多 `docs/checks/pr2-head-note.md`）写成，再单独提交 DELIVERY.md，再把 main 的 66 个 blob 写进 PR #2 分支。
+- PR 头与 main 逐 blob 一致，仓库根 `DELIVERY.md` 即本正文。
+- 限制：收尾几次写入使两处各再前进一次，正文短 sha 指向此前那次实测，最新成对值见 `docs/checks/pr2-head-note.md`。
+
+## 8. 推送与终态说明
+
+- 取 main `a4ee8433` 与 PR #2 头 `356bb106`（diff=[]，头只多 `docs/checks/pr2-head-note.md`）写成，再单独提交 DELIVERY.md，再把 main 的 66 个 blob 写进 PR #2 分支。
+- PR 头与 main 逐 blob 一致，仓库根 `DELIVERY.md` 即本正文。
+- 限制：收尾几次写入使两处各再前进一次，正文短 sha 指向此前那次实测，最新成对值见 `docs/checks/pr2-head-note.md`。
