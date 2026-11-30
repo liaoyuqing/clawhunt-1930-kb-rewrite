@@ -12,7 +12,7 @@
 
 ```
 命令: python -m pytest -q --no-header -p no:cacheprovider
-结果: 282 passed in 14.46s
+结果: 282 passed in 15.65s
 退出码: 0
 ```
 

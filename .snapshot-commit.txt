@@ -1,2 +1,2 @@
-cff9e41b243e11c415cdd7a7be6ce79ce0fe618f
+5063e908016a21632560e63a454cb4e63e733cf5
 source: liaoyuqing/clawhunt-1930-kb-rewrite branch main (Git Data API blobs)
