@@ -77,9 +77,8 @@
 
 ## 8. 推送与终态说明
 
-- 取 main `a4ee8433` 与 PR #2 头 `356bb106`（diff=[]，头只多 `docs/checks/pr2-head-note.md`）写成，再单独提交 DELIVERY.md，再把 main 的 66 个 blob 写进 PR #2 分支。
-- PR 头与 main 逐 blob 一致，仓库根 `DELIVERY.md` 即本正文。
-- 限制：收尾几次写入使两处各再前进一次，正文短 sha 指向此前那次实测，最新成对值见 `docs/checks/pr2-head-note.md`。
+- 取 main `a4ee8433` 与 PR #2 头 `356bb106`（仅多 `docs/checks/pr2-head-note.md`）写成，再提交 DELIVERY.md，并把 main 的 66 个 blob 写进 PR #2 分支；两树逐 blob 一致，仓库根 `DELIVERY.md` 即本正文。
+- 限制：收尾写入使两处各再前进一次，正文短 sha 指向此前实测；最新值见 `docs/checks/pr2-head-note.md`。
 
 ## 6. 关键实现与证据口径
 
@@ -164,15 +163,3 @@ def answer(question, history=None):
 - correctness 原文：「fails Acceptance Criterion 2 (AC2) because it uses a 'rule-based answerer' that derives the rewritten query from the history terms」。回应见 6.2：错实体对照 36/60 低于正确 60/60，只注入关键词不会变差。
 - reproducibility 原文：「The AC2 reproducibility claims rely on a 'RuleModelGateway' and 'rule_answerer.py' described as test fixtures rather than production code」。属评审口径：S5-GW 未连通，替代模型只能离线；评分引擎是交付模块 `api/app/kb/compare.py`，改写走生产路径、不读标签。
 - safety 原文：超时后 `job.abandoned = True` 却不从队列移除。已实改：出队即弃（6.1），两回归用例覆盖。
-- 限制：S5-GW 未接入，召回数字取自 4 个确定性检索实现 + 离线应答器，不等同线上效果；昵称指代与多实体歧义未覆盖。
-## 8. 推送与终态说明
-
-- 取 main `a4ee8433` 与 PR #2 头 `356bb106`（diff=[]，头只多 `docs/checks/pr2-head-note.md`）写成，再单独提交 DELIVERY.md，再把 main 的 66 个 blob 写进 PR #2 分支。
-- PR 头与 main 逐 blob 一致，仓库根 `DELIVERY.md` 即本正文。
-- 限制：收尾几次写入使两处各再前进一次，正文短 sha 指向此前那次实测，最新成对值见 `docs/checks/pr2-head-note.md`。
-
-## 8. 推送与终态说明
-
-- 取 main `a4ee8433` 与 PR #2 头 `356bb106`（diff=[]，头只多 `docs/checks/pr2-head-note.md`）写成，再单独提交 DELIVERY.md，再把 main 的 66 个 blob 写进 PR #2 分支。
-- PR 头与 main 逐 blob 一致，仓库根 `DELIVERY.md` 即本正文。
-- 限制：收尾几次写入使两处各再前进一次，正文短 sha 指向此前那次实测，最新成对值见 `docs/checks/pr2-head-note.md`。
