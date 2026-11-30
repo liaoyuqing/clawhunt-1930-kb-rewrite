@@ -7,5 +7,5 @@ AC2｜召回率@10｜30 组样例上改写后召回率@10 不低于不改写｜4
 AC2｜评分引擎可复算｜平台读取的树上可直接 import 交付模块 api/app/kb/compare.py 并复算｜干净树 python scripts/run_checks.py 退出码 0，复算结果与已提交对比报告一致｜docs/checks/ac2-recompute-r1.log
 AC3｜可见范围过滤条件｜改写前后过滤条件完全相同｜30/30 组改写前后编译 SQL 文本完全一致；越权文档 d41 在 3 组查询下均不可见｜docs/checks/scope-invariance.log
 AC4｜改写记录提示词版本号｜每条改写记录都带提示词版本号｜30/30 条记录带 prompt_version=kb.rewrite.v1；L0 30 条、not_for_display 30 条（记录体写入本地不可公开路径，仓库仅存结构样例）｜docs/checks/l0-record-sample.json
-交付｜路径一致性｜正文点名的仓库路径全部存在｜25 类路径逐条命中，0 缺失（main 树 63 个 blob）｜docs/checks/path-map-r1.md
-交付｜匿名可读｜仓库公开、平台读取的 PR 头与 main 文件齐全且逐字节同源｜匿名 GET 取到 main 63 个文件与 PR 头 64 个文件，缺 0；33 个正文点名路径匿名 raw 200、带凭据 contents 200 且字节一致；末行 result: PASS｜docs/checks/anon-access.log
+交付｜路径一致性｜正文点名的仓库路径全部存在｜25 类路径逐条命中，0 缺失（终态 main 树 66 个 blob）｜docs/checks/path-map-r1.md
+交付｜匿名可读｜仓库公开、平台读取的 PR 头与 main 文件齐全且逐字节同源｜匿名 GET 取到 main 与 PR 头各 66 个文件、缺 0 多 0；66 个路径逐个匿名 raw 200、带凭据 contents 200 且字节一致；末行 result: PASS｜docs/checks/anon-access.log
