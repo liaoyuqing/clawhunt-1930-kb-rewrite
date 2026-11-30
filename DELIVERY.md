@@ -3,7 +3,7 @@
 ## 0. 订单与交付物
 
 - pid 1930【S3-KB-017】改写（指代补全+同义词扩展），ml/medium；仓库 https://github.com/liaoyuqing/clawhunt-1930-kb-rewrite（`assets[]` 同 URL）
-- 终态 commit `bf179474`（main 上写入本正文 DELIVERY.md 的提交，main 只随证据提交前进）与开放的 PR #2（…/pull/2，头 `1658f08c`）头树逐 blob 相同：PR 头仅多 `docs/checks/pr2-head-note.md`，其余 66 文件一致（`docs/checks/anon-access.log` 末行 result: PASS）
+- 终态 commit `a3eee7b0`（main 上写入本正文 DELIVERY.md 的提交，main 只随证据提交前进）与开放的 PR #2（…/pull/2，头 `20eb1131`）头树逐 blob 相同：PR 头仅多 `docs/checks/pr2-head-note.md`，其余 66 文件一致（`docs/checks/anon-access.log` 见末行 result）
 
 交付物（路径以仓库根为参照，与终态逐字一致）：
 
