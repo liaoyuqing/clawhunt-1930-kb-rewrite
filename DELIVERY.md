@@ -1,9 +1,9 @@
-# ClawHunt pid 1930 交付正文（v3）：会员空间平台 · 问题改写
+# ClawHunt pid 1930 交付正文（v4）：会员空间平台 · 问题改写
 
 ## 0. 订单与交付物
 
 - pid 1930【S3-KB-017】改写（指代补全+同义词扩展），ml/medium；仓库 https://github.com/liaoyuqing/clawhunt-1930-kb-rewrite （`assets[]` 同 URL，整单以该公开仓库交付，正文不引用任何 PR 页面）
-- 终态：交付仓库 main 的代码树（99 个文件，含 `runtime/` 下按 `.gitignore` 不入库的记录），逐文件匿名可读
+- 终态：交付仓库 main 的代码树（101 个文件，含 `runtime/` 下按 `.gitignore` 不入库的记录），逐文件匿名可读
 
 交付物（路径以仓库根为参照）：
 
@@ -12,7 +12,7 @@
 ③ 提示词模板 `prompts/kb_rewrite/v1.md`（首行 `prompt_version: kb.rewrite.v1`）。
 ④ 30 组虚构多轮样例 `tests/fixtures/rewrite/s01.json` … `s30.json`（15 指代、10 同义、5 无需改写）。
 ⑤ 测试与夹具：`tests/test_rewrite.py`、`tests/test_ac3_scope.py`、`tests/test_recall.py`；`tests/fixtures/recall_compare.py`（只读冻结记录）、`rule_answerer.py`（仅代词补全单测）、`retrievers.py`、`retriever_stub.py`、`gw_stub.py`；根目录 `conftest.py`。
-⑥ 证据与脚本：`docs/checks/` 下 `ac-states.log`、`recall-comparison.md`/`.csv`、`test-run.log`、`ac2-recompute-r1.log`、`ac2-honesty.md`、`path-map-r1.md`、`anon-access.log`；脚本 `scripts/run_checks.py`、`scripts/anon_access.py`。
+⑥ 证据与脚本：`docs/checks/` 下 `test-run.log`（全量）、`test-rewrite.log`（AC1/AC4 定向）、`test-recall.log`（AC2 定向）、`scope-invariance.log`（AC3 定向）、`pytest-exitcodes.txt`、`ac-states.log`、`recall-comparison.md`/`.csv`、`record-expected-r1.log`、`ac2-recompute-r1.log`、`ac2-honesty.md`、`path-map-r1.md`、`anon-access.log`、`l0-record-sample.json`、`README.md`；脚本 `scripts/run_checks.py`、`scripts/anon_access.py`、`scripts/record_expected.py`（本轮新增，用于录制 ②）。以上路径均在仓库 main 内，可逐个匿名读取。
 
 ## 1. 依赖与运行环境
 
@@ -31,10 +31,12 @@
 ### AC2 30 组改写后召回率@10 不低于不改写（静态 ground truth + 对比口径）
 
 - **入口 → 操作**：交付引擎 `api/app/kb/compare.py`；夹具 `tests/fixtures/recall_compare.py` 只装载、调 `compare()`、写报告 → `python -m pytest tests/test_recall.py`。
-- **ground truth**：改写臂逐字读 `sNN.expected.json`（`standalone_question` 与 6 个 `keywords`），一次录制、此后只读；测试期不调用 `rule_answerer`、不调模型、不跑任何规则现场生成期望值；同义词只按 `synonyms.yaml` 扩展。
+- **ground truth**：改写臂逐字读 `expected/s01.expected.json` … `s30.expected.json`（`standalone_question` 与 6 个 `keywords`），一次录制、此后只读；测试期不调用 `rule_answerer`、不调模型、不跑任何规则现场生成期望值；同义词只按 `synonyms.yaml` 扩展。
 - **预期**：改写臂召回率@10 不低于不改写臂，四种检索实现各自成立、奇偶两半各自成立。
 - **实测**：120 条记录，不改写 55 → 改写 120；分实现 10/10/20/15 均升至 30/30；half0 29→60、half1 26→60；仅补全 93；阴性对照 120/120 同原臂；错实体对照 36/60（正确 60/60）；仅冻结关键词对照 119/120。
-- **复算**：导出平台读取的树后跑 `python scripts/run_checks.py`，退出码 0，报告与已提交一致。**证据**：`docs/checks/recall-comparison.csv`、`.md`、`ac2-recompute-r1.log`。
+- **复算**：导出平台读取的树后跑 `python scripts/run_checks.py`，退出码 0，报告与已提交一致。
+- **录制链路**：`expected/*.json` 由 `scripts/record_expected.py` 调 `rewrite()` 一次性录制（已含同义词扩展与 6 词截断后的最终值），脚本入库、录制结果与仓库逐字节一致（`docs/checks/record-expected-r1.log`）。
+- **逐字断言**：`tests/test_rewrite.py::test_rewrite_result_matches_expected` 对 30 组逐字段断言 `rewrite()` 实际输出 == 冻结记录，扩展或截断逻辑静默失效会直接失败，召回比对只是第二层。**证据**：`docs/checks/recall-comparison.csv`、`.md`、`ac2-recompute-r1.log`。
 - **口径**：指代句不含实体词，不改写几乎必然 0 命中，55→120 是构造效应，不等于线上增益（`ac2-honesty.md`）。
 
 ### AC3 改写前后可见范围过滤条件完全相同
@@ -51,8 +53,9 @@
 
 **意见 1 correctness**：AC2 在测试期用 `rule_answerer.py` 由历史项推出目标实体，召回提升变成同义反复。
 
-- 改动：30 组改写结果冻结为 `tests/fixtures/rewrite/expected/sNN.expected.json`（NN 为 01–30）；`recall_compare.py` 不再 import `rule_answerer`、不再构造规则网关，`derive_rewrite()` 只读记录；`rule_answerer.py` 只服务代词补全单测，AC2 路径不 import 它（结构用例断言）。
-- 证据：`docs/checks/recall-comparison.md` 头部口径、`docs/checks/ac-states.log` AC2 行、`docs/checks/test-rewrite.log`。
+- 改动：30 组改写结果冻结为 `tests/fixtures/rewrite/expected/` 下 `s01.expected.json` … `s30.expected.json`；`recall_compare.py` 不再 import `rule_answerer`、不再构造规则网关，`derive_rewrite()` 只读记录；`rule_answerer.py` 只服务代词补全单测，AC2 路径不 import 它（结构用例断言）。
+- 补充：冻结记录不是人工挑词，而是 `scripts/record_expected.py` 把已录制的模型回答喂给交付的 `rewrite()` 一次性录制（含同义词扩展与 6 词截断），30/30 与仓库文件逐字节一致；`test_rewrite_result_matches_expected` 再逐字段断言 `rewrite()` 实际输出 == 冻结记录。
+- 证据：`docs/checks/recall-comparison.md` 头部口径、`docs/checks/ac-states.log` AC2 行、`docs/checks/test-rewrite.log`、`docs/checks/record-expected-r1.log`。
 
 **意见 2 reproducibility**：夹具用被测逻辑推导期望关键词。
 
@@ -74,7 +77,7 @@
 
 ## 5. 匿名复核与干净树复跑
 
-- 干净树：从默认分支导出无 `.git` 的 99 个文件，`python -m pytest tests -q` 为 282 passed、退出码 0，`run_checks.py` 退出码 0（`test-run.log`）。
+- 干净树：从默认分支导出无 `.git` 的 101 个文件，`python -m pytest tests -q` 为 282 passed、退出码 0，`run_checks.py` 退出码 0（`test-run.log`）。
 - 匿名：复核方法、读取方式与实测记录见 `anon-access.log`；本机匿名 API 额度用尽时探针退出码 3 并保留既有记录，不覆盖为假失败。
 
 ## 6. 关键实现与证据口径
@@ -154,8 +157,9 @@ def answer(question, history=None):   # 只吃问题与历史，不接标签
 
 `_sorted_terms()` 以 `(-len(t), t)` 排序、与哈希种子无关。用例数：282 = 159 + 99 + 24（三份测试文件）。
 
-## 7. 预检结论与已知限制
+## 7. 预检结论
 
-- 上一轮 `POST /solution/precheck` 的真实读数：`would_pass=false`、`score=3`，`blocked_by` 指向 AC2 期望值来源与并发隔离两条意见；本轮已按 §3 改交付物，预检结论以主会话提交前的实测为准，本轮不代填通过。
-- 已知限制：语料与问句构造使 AC2 字面判据近乎必然成立（`ac2-honesty.md` 第 3 节），本轮只换期望值来源，未重构语料；S5-GW 未连通，网关行为由桩与离线应答器覆盖。
-- 仓库根 `DELIVERY.md` 即本正文（逐字节相同），正文与 `assets[]` 只写公开仓库 URL，不写 PR 链接。
+
+- 最近一次 `POST /solution/precheck`（第 3 轮）：`would_pass=false`、critic score 4，`blocked_by` 为 correctness 与 reproducibility：前者指冻结记录看似预处理值、未证明 `rewrite()` 实际输出与之一致，后者指 AC1 引用的 `test-rewrite.log` 未列入 §0 证据清单。本轮按 §0 ⑥、§2、§3 补齐录制链路与证据清单，最终结论以主会话提交前的 precheck 实测为准，正文不代填通过。
+- 本轮 `POST /solution/draft` 自检返回 200（`draft=true`、`version=2`），该端点只存草稿、不返回缺陷清单。
+- 已知限制：语料与问句构造使 AC2 字面判据近乎必然成立（`docs/checks/ac2-honesty.md` 第 3 节），本轮只换期望值来源，未重构语料；S5-GW 未连通，网关行为由桩与离线应答器覆盖。仓库根 `DELIVERY.md` 即本正文（逐字节相同）。

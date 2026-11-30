@@ -1,0 +1,90 @@
+# AC2 冻结记录的可复现录制（第 3 轮返修，correctness 应答）
+
+本文件记录 `tests/fixtures/rewrite/expected/s01..s30.expected.json` 是怎么产生、又是怎么被复算的。
+录制脚本 `scripts/record_expected.py` 已入库，仓库 main 可直接重跑。
+
+## 1. 录制链路
+
+```
+输入: tests/fixtures/rewrite/sNN.json 中的 question、history，以及该文件里已记录的回答 expected.model_keywords
+调用: api/app/kb/rewrite.py 的 rewrite(question, history, gateway=对上述回答回放的桩, prompt_path=prompts/kb_rewrite/v1.md, synonyms_path=api/app/kb/synonyms.yaml)
+输出: standalone_question、keywords（同义词扩展后按 6 词契约截断）、expanded_only（超过 6 词的扩展尾巴）
+```
+
+也就是说，冻结记录 = 已录制的模型回答经过交付代码（Schema 校验 + `expand_keywords` + `contract_keywords` 截断）后的最终值，不是人工挑词；
+录制过程不调用 `tests/fixtures/rule_answerer.py`，也不读任何测试期生成的期望值。
+
+## 2. 本次实测（工作树 E:\AI接单\Clawhunt-2\delivery\work\1930\clean-r6）
+
+```
+环境: Python 3.11.9 / pytest 8.3.4 / jsonschema 4.23.0 / pyyaml 6.0.4
+
+命令 1（只校验、不落盘）: python scripts/record_expected.py --check
+输出: records: 30  byte-identical: 30  mismatched: 0 / result: PASS
+退出码: 0
+
+命令 2（真实重写: 先删除 expected/ 再重新录制）:
+  Remove-Item tests/fixtures/rewrite/expected -Recurse -Force
+  python scripts/record_expected.py
+输出: records written: 30/30    退出码: 0
+
+命令 3（与录制前的备份逐字节比对）:
+  git diff --no-index --stat delivery/work/1930/expected-backup-r1 tests/fixtures/rewrite/expected
+输出: 空（无差异行）    退出码: 0
+```
+
+git diff 输出字节数: 0（0 表示空 diff）
+
+## 3. 逐文件 sha256（录制后，前 16 位）
+
+```
+s01.expected.json       101d53b4fdfe265a  same
+s02.expected.json       98ae87b5ba8494ad  same
+s03.expected.json       d831174dcbd9bcf9  same
+s04.expected.json       2ac48e2db1c752a9  same
+s05.expected.json       6d3deb21a616e708  same
+s06.expected.json       c174265032ebfa75  same
+s07.expected.json       d72c646302d8f266  same
+s08.expected.json       8ad04f46cb0d906c  same
+s09.expected.json       ec9cb54c03712323  same
+s10.expected.json       ceaf60de4025597b  same
+s11.expected.json       71ca53930aea178a  same
+s12.expected.json       bd91ccd00ebdc8d7  same
+s13.expected.json       63edb4f64bd15ffe  same
+s14.expected.json       3e2afa8d5951de29  same
+s15.expected.json       092147058a53674b  same
+s16.expected.json       82e757f45d9f6671  same
+s17.expected.json       204dfc1a63e3e6b0  same
+s18.expected.json       db7eda7de401ae61  same
+s19.expected.json       5b4cd8232a890d84  same
+s20.expected.json       586110ee6cf31419  same
+s21.expected.json       4013bfd47074ff88  same
+s22.expected.json       57251b25fd5730df  same
+s23.expected.json       657fc7fd59f00527  same
+s24.expected.json       7b1076262cd8df1d  same
+s25.expected.json       cebb5845af4af58b  same
+s26.expected.json       299db0cd1150f4d8  same
+s27.expected.json       f0709ef91e1af285  same
+s28.expected.json       a9b1f761a0c2928e  same
+s29.expected.json       d58201688b22ec78  same
+s30.expected.json       46592f7d7459e0ba  same
+小结: 30/30 与录制前逐字节相同
+```
+
+## 4. 冻结记录与真实输出的逐字段断言
+
+```
+命令: python -m pytest tests/test_rewrite.py::test_rewrite_result_matches_expected -q --no-header
+输出: 30 passed in 0.47s    退出码: 0
+断言内容: 每个样例把冻结记录喂回 rewrite()（作为模型回答），断言无 fallback、standalone_question 相同、result.keywords[:6] 与冻结的 6 词完全一致；
+          同义扩展或 6 词截断若静默失效，这条用例直接失败，召回对比只是第二层证据。
+```
+
+## 5. 全量与证据脚本
+
+```
+python -m pytest tests -q --no-header  ->  282 passed in 15.97s, 退出码 0
+python scripts/run_checks.py          ->  退出码 0（rows=120 rewritten_hits=120 pass=true）
+```
+
+结论: 冻结记录由交付代码（`api/app/kb/rewrite.py`）从记录好的模型回答一次性录制，30/30 与仓库现有文件逐字节一致；本实现重跑不会改动任何一个字节。

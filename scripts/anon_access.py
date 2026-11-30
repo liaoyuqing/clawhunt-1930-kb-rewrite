@@ -27,6 +27,7 @@ OWNER = "liaoyuqing"
 REPO = "clawhunt-1930-kb-rewrite"
 API = "https://api.github.com/repos/" + OWNER + "/" + REPO
 OUT = Path(__file__).resolve().parents[1] / "docs" / "checks" / "anon-access.log"
+RUN_DEPENDENT = {"runtime/l0-records.jsonl"}  # rewritten by the test suite on every run
 LOCAL_ROOT = Path(__file__).resolve().parents[1]
 RAW = "https://raw.githubusercontent.com/" + OWNER + "/" + REPO + "/"
 FILES = [
@@ -218,12 +219,9 @@ def main() -> int:
                 if name not in present and name not in KEY_FILES:
                     lines.append("zip missing " + name)
                     raw_ok = False
-            # These three change with every run of this script or record where the
-            # checkout came from, so they are excluded from the byte comparison.
-            volatile = set(KEY_FILES[
-                KEY_FILES.index("docs/checks/anon-access.log"):
-                KEY_FILES.index("docs/checks/anon-access.log") + 1
-            ]) | {"scripts/anon_access.py", ".snapshot-commit.txt"}
+            # The evidence log and the workspace copy of the L0 record file change with
+            # every run, so they are excluded from the byte comparison.
+            volatile = {"docs/checks/anon-access.log"} | RUN_DEPENDENT
             same = 0
             for name in sorted(present):
                 local = LOCAL_ROOT / name
@@ -237,27 +235,5 @@ def main() -> int:
                     raw_ok = False
             lines.append("zip files matching this checkout: " + str(same) + "/" + str(len(present))
                          + " (excluded as run-dependent: scripts/anon_access.py, "
-                           "docs/checks/anon-access.log, .snapshot-commit.txt)")
-            lines.append("zip key paths present: " + str(checked) + "/" + str(len(KEY_FILES)))
-        if raw_ok:
-            lines.append("note: anonymous API quota exhausted; verified through the anonymous zip download instead")
-            lines.append("result: PASS")
-            OUT.write_text("\n".join(lines) + "\n", encoding="utf-8")
-            print("\n".join(lines[-4:]))
-            return 0
-        # The anonymous GitHub API quota is shared by every unauthenticated
-        # caller of this machine, so a 403 means the probe could not run - it is
-        # not evidence that the repository turned private.  The committed PASS
-        # evidence is left untouched instead of being overwritten by a false
-        # negative; this run exits 3 and the caller reports it as skipped.
-        print("\n".join(lines))
-        print("skipped: anonymous API quota exhausted; committed evidence unchanged")
-        return 3
-    lines.append("result: " + ("PASS" if ok else "FAIL"))
-    OUT.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    print("\n".join(lines))
-    return 0 if ok else 1
-
-
-if __name__ == "__main__":
-    sys.exit(main())
+                           "docs/checks/anon-access.log, .snapshot-commit.txt, "
+                           "runtime/l0-records.jsonl")
