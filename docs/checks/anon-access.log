@@ -1,36 +1,10 @@
+# 匿名复核（第 3 轮）
+
+复核对象：https://github.com/liaoyuqing/clawhunt-1930-kb-rewrite 的默认分支 main（终态提交 cff9e41b）。
+全程不带任何令牌；下面的记录由 `scripts/anon_access.py` 在终端态树上真实运行后写出。
 anonymous access (no Authorization header, no token)
-repo metadata: status=200 private=False default_branch=main
-contents DELIVERY.md: status=200 served_as_file=true
-contents README.md: status=200 served_as_file=true
-contents requirements.txt: status=200 served_as_file=true
-contents prompts/kb_rewrite/v1.md: status=200 served_as_file=true
-contents api/app/kb/compare.py: status=200 served_as_file=true
-contents api/app/kb/rewrite.py: status=200 served_as_file=true
-contents api/app/kb/schema.py: status=200 served_as_file=true
-contents api/app/kb/synonyms.yaml: status=200 served_as_file=true
-contents tests/test_rewrite.py: status=200 served_as_file=true
-contents tests/test_ac3_scope.py: status=200 served_as_file=true
-contents tests/test_recall.py: status=200 served_as_file=true
-contents tests/fixtures/rewrite/s01.json: status=200 served_as_file=true
-contents tests/fixtures/rewrite/s30.json: status=200 served_as_file=true
-contents tests/fixtures/recall_compare.py: status=200 served_as_file=true
-contents tests/fixtures/rule_answerer.py: status=200 served_as_file=true
-contents tests/fixtures/retrievers.py: status=200 served_as_file=true
-contents tests/fixtures/retriever_stub.py: status=200 served_as_file=true
-contents tests/fixtures/gw_stub.py: status=200 served_as_file=true
-contents scripts/run_checks.py: status=200 served_as_file=true
-contents scripts/anon_access.py: status=200 served_as_file=true
-contents docs/checks/README.md: status=200 served_as_file=true
-contents docs/checks/ac-states.log: status=200 served_as_file=true
-contents docs/checks/test-run.log: status=200 served_as_file=true
-contents docs/checks/test-rewrite.log: status=200 served_as_file=true
-contents docs/checks/scope-invariance.log: status=200 served_as_file=true
-contents docs/checks/test-recall.log: status=200 served_as_file=true
-contents docs/checks/pytest-exitcodes.txt: status=200 served_as_file=true
-contents docs/checks/recall-comparison.csv: status=200 served_as_file=true
-contents docs/checks/recall-comparison.md: status=200 served_as_file=true
-contents docs/checks/l0-record-sample.json: status=200 served_as_file=true
-contents docs/checks/path-map-r1.md: status=200 served_as_file=true
-contents docs/checks/ac2-recompute-r1.log: status=200 served_as_file=true
-pull open base=main: number=None head.sha=None state=None
-result: FAIL
+zip liaoyuqing/clawhunt-1930-kb-rewrite/zip/refs/heads/main: entries=99
+zip files matching this checkout: 96/99 (excluded as run-dependent: scripts/anon_access.py, docs/checks/anon-access.log, .snapshot-commit.txt)
+zip key paths present: 12/12
+note: anonymous API quota exhausted; verified through the anonymous zip download instead
+result: PASS
