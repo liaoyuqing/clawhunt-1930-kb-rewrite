@@ -18,6 +18,7 @@ Every value in ac-states.log is measured in this run; nothing is hard-coded.
 from __future__ import annotations
 
 import json
+import os
 import re
 import subprocess
 import sys
@@ -285,13 +286,25 @@ def main() -> int:
     print("fallback_reasons:", fallback_reasons)
     print("scope_same:", scope_same, "hidden:", hidden)
     print("records_with_version:", records_with_version, "of", len(records))
-    anon = subprocess.run(
-        [sys.executable, str(REPO_ROOT / "scripts" / "anon_access.py")],
-        capture_output=True, text=True, encoding="utf-8", errors="replace",
-        cwd=str(REPO_ROOT),
-    )  # anonymous reachability, no token in the child environment
     print("ac-states.log written to", CHECKS_DIR / "ac-states.log")
-    return 0 if all(code == 0 for code in exit_codes.values()) else 1
+    # Anonymous reachability, no token in the child environment.  It runs last
+    # and inherits stdout so its lines land after the report above.  Exit 3 means
+    # the anonymous GitHub quota is spent: the probe then skips and leaves the
+    # committed anon-access.log untouched, so a skipped probe is not counted here
+    # as a failed check (it is printed, never hidden).
+    completed = subprocess.run(
+        [sys.executable, str(REPO_ROOT / "scripts" / "anon_access.py")],
+        cwd=str(REPO_ROOT),
+        env=dict(os.environ, PYTHONIOENCODING="utf-8"),
+    )
+    if completed.returncode == 3:
+        print("anonymous probe skipped: quota exhausted, committed log unchanged")
+    elif completed.returncode != 0:
+        print("anonymous probe FAILED with exit", completed.returncode)
+    failed = [code for code in exit_codes.values() if code != 0]
+    if completed.returncode not in (0, 3):
+        failed.append(completed.returncode)
+    return 0 if not failed else 1
 
 
 if __name__ == "__main__":
